@@ -1,8 +1,9 @@
-"""Build a ~3-minute HD walkthrough MP4 from live rag_prototype.py runs and Edge Neural TTS."""
+"""Build a polished ~2m45s HD walkthrough MP4 from live rag_prototype.py runs and Edge Neural TTS."""
 
 from __future__ import annotations
 
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 import html
 import json
 import os
@@ -22,6 +23,7 @@ OUT_MP4 = ROUND1_DIR / "JARVIS_RAG_Round1_Walkthrough.mp4"
 
 EVAL_JSON = ROUND1_DIR / "eval_results.json"
 SWEEP_JSON = ROUND1_DIR / "threshold_sensitivity.json"
+NEURAL_VOICE = "en-US-AndrewNeural"
 
 FORBIDDEN_PATTERNS = [
     re.compile(r"C:\\Users\\", re.IGNORECASE),
@@ -29,14 +31,14 @@ FORBIDDEN_PATTERNS = [
     re.compile(r"ghp_[A-Za-z0-9]{16,}"),
 ]
 
-CHAPTERS = [
-    "1. Problem",
-    "2. Architecture",
-    "3. Live Lookup",
-    "4. Refusal & Gate",
-    "5. Eval T1–T5",
-    "6. T6 Fail & Sweep",
-    "7. Round 2 Plan",
+CHAPTER_NAMES = [
+    "01 / Problem & Goal",
+    "02 / Architecture & CLI Scope",
+    "03 / Live CLI Lookup",
+    "04 / Safe Refusal & Action Gate",
+    "05 / Evaluation Suite (T1–T4)",
+    "06 / Honest Failure (T6) & Sweep",
+    "07 / Round 2 Roadmap",
 ]
 
 
@@ -58,36 +60,51 @@ def run_prototype(args: list[str]) -> str:
     return output
 
 
-NEURAL_VOICE = "en-US-AndrewNeural"
-
-
 async def _write_edge_tts(text: str, out_mp3: Path, voice: str, rate: str) -> None:
     communicate = edge_tts.Communicate(text=text, voice=voice, rate=rate)
     await communicate.save(str(out_mp3))
 
 
-def synthesize_audio(text: str, audio_path: Path, rate: str = "+0%") -> float:
-    """Synthesize speech with Edge Neural TTS and return exact duration in seconds."""
-    asyncio.run(_write_edge_tts(text, audio_path, NEURAL_VOICE, rate))
-    if not audio_path.exists() or audio_path.stat().st_size == 0:
-        raise RuntimeError(f"Edge Neural TTS produced empty audio at {audio_path}")
+def synthesize_all_audio(
+    scenes: list[dict], work_dir: Path, rate: str
+) -> list[float]:
+    """Synthesize all scene MP3s concurrently with Edge Neural TTS and return durations."""
+    async def _run_batch() -> None:
+        tasks = [
+            _write_edge_tts(
+                s["narration"],
+                work_dir / f"scene_{s['idx']}.mp3",
+                NEURAL_VOICE,
+                rate,
+            )
+            for s in scenes
+        ]
+        await asyncio.gather(*tasks)
 
-    probe = subprocess.run(
-        [
-            "ffprobe",
-            "-v",
-            "error",
-            "-show_entries",
-            "format=duration",
-            "-of",
-            "default=noprint_wrappers=1:nokey=1",
-            str(audio_path),
-        ],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    return float(probe.stdout.strip())
+    asyncio.run(_run_batch())
+
+    durations: list[float] = []
+    for s in scenes:
+        audio_path = work_dir / f"scene_{s['idx']}.mp3"
+        if not audio_path.exists() or audio_path.stat().st_size == 0:
+            raise RuntimeError(f"Edge Neural TTS produced empty audio at {audio_path}")
+        probe = subprocess.run(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "default=noprint_wrappers=1:nokey=1",
+                str(audio_path),
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        durations.append(float(probe.stdout.strip()))
+    return durations
 
 
 def colorize_terminal(text: str) -> str:
@@ -120,18 +137,13 @@ def colorize_terminal(text: str) -> str:
 
 def render_frame(
     chapter_idx: int,
-    header_tag: str,
+    progress_pct: float,
     title: str,
+    subtitle: str,
     body_html: str,
-    caption: str,
     out_png: Path,
 ) -> None:
-    nav_items = []
-    for idx, label in enumerate(CHAPTERS):
-        cls = "nav-item active" if idx == chapter_idx else ("nav-item done" if idx < chapter_idx else "nav-item")
-        nav_items.append(f'<div class="{cls}">{html.escape(label)}</div>')
-    nav_html = "\n".join(nav_items)
-
+    chapter_label = CHAPTER_NAMES[chapter_idx]
     page = f"""<!doctype html>
 <html>
 <head>
@@ -144,7 +156,7 @@ def render_frame(
     width: 1280px;
     height: 720px;
     overflow: hidden;
-    background: #0b1120;
+    background: #060b16;
     color: #e2e8f0;
     font-family: "Segoe UI", Arial, sans-serif;
   }}
@@ -154,38 +166,61 @@ def render_frame(
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    padding: 22px 30px 16px 30px;
-    background: radial-gradient(circle at top right, #172554 0%, #0b1120 55%);
+    padding: 20px 32px 16px 32px;
+    background:
+      radial-gradient(900px 420px at 88% -5%, rgba(37, 99, 235, 0.20), transparent 65%),
+      radial-gradient(700px 380px at 10% 100%, rgba(14, 165, 233, 0.12), transparent 60%),
+      #060b16;
   }}
   .topbar {{
     display: flex;
     justify-content: space-between;
     align-items: center;
-    border-bottom: 1px solid #1e293b;
     padding-bottom: 10px;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.16);
   }}
-  .tag {{
+  .brand {{
+    display: flex;
+    align-items: center;
+    gap: 10px;
     font-size: 13px;
     font-weight: 700;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.10em;
     color: #38bdf8;
     text-transform: uppercase;
   }}
-  .student {{
-    font-size: 13px;
-    color: #94a3b8;
+  .brand-dot {{
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #38bdf8;
+    box-shadow: 0 0 10px #38bdf8;
   }}
-  h1 {{
+  .meta {{
+    font-size: 12.5px;
+    color: #94a3b8;
+    letter-spacing: 0.02em;
+  }}
+  .headline {{
     margin: 10px 0 12px 0;
-    font-size: 28px;
+  }}
+  .headline h1 {{
+    margin: 0;
+    font-size: 27px;
+    font-weight: 700;
     color: #f8fafc;
     line-height: 1.15;
+  }}
+  .headline p {{
+    margin: 4px 0 0 0;
+    font-size: 14px;
+    color: #94a3b8;
   }}
   .main {{
     flex: 1;
     display: flex;
     flex-direction: column;
-    justify-content: flex-start;
+    justify-content: center;
     overflow: hidden;
   }}
   .grid-2 {{
@@ -193,67 +228,96 @@ def render_frame(
     grid-template-columns: 1fr 1fr;
     gap: 18px;
   }}
+  .grid-main-side {{
+    display: grid;
+    grid-template-columns: 2.15fr 1fr;
+    gap: 16px;
+    align-items: stretch;
+  }}
   .card {{
-    background: rgba(15, 23, 42, 0.92);
-    border: 1px solid #334155;
+    background: rgba(15, 23, 42, 0.88);
+    border: 1px solid rgba(71, 85, 105, 0.55);
     border-radius: 10px;
     padding: 16px 20px;
   }}
+  .card.warn-card {{
+    border-color: rgba(245, 158, 11, 0.65);
+    background: rgba(120, 53, 15, 0.22);
+  }}
+  .card.ok-card {{
+    border-color: rgba(34, 197, 94, 0.55);
+    background: rgba(20, 83, 45, 0.20);
+  }}
+  .card.err-card {{
+    border-color: rgba(248, 113, 113, 0.65);
+    background: rgba(127, 29, 29, 0.24);
+  }}
+  .card.info-card {{
+    border-color: rgba(56, 189, 248, 0.55);
+    background: rgba(12, 74, 110, 0.22);
+  }}
   .card h2 {{
-    margin: 0 0 10px 0;
-    font-size: 18px;
-    color: #60a5fa;
+    margin: 0 0 9px 0;
+    font-size: 16.5px;
+    color: #93c5fd;
+    display: flex;
+    align-items: center;
+    gap: 8px;
   }}
   .card ul {{
     margin: 0;
-    padding-left: 20px;
-    font-size: 15.5px;
+    padding-left: 18px;
+    font-size: 14.5px;
     line-height: 1.48;
   }}
-  .card li {{ margin-bottom: 7px; }}
-  .badge {{
+  .card li {{ margin-bottom: 6px; }}
+  .pill {{
     display: inline-block;
-    padding: 3px 10px;
+    padding: 2px 9px;
     border-radius: 999px;
-    font-size: 12.5px;
+    font-size: 11.5px;
     font-weight: 700;
-    background: #1e3a8a;
-    color: #bfdbfe;
-    margin-right: 8px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
   }}
+  .pill-blue {{ background: rgba(37, 99, 235, 0.28); color: #93c5fd; border: 1px solid rgba(59, 130, 246, 0.45); }}
+  .pill-amber {{ background: rgba(217, 119, 6, 0.28); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.5); }}
+  .pill-green {{ background: rgba(22, 163, 74, 0.28); color: #86efac; border: 1px solid rgba(34, 197, 94, 0.5); }}
+  .pill-red {{ background: rgba(220, 38, 38, 0.28); color: #fca5a5; border: 1px solid rgba(248, 113, 113, 0.5); }}
   .terminal {{
-    background: #0f172a;
+    background: #0b1220;
     border: 1px solid #334155;
     border-radius: 10px;
     overflow: hidden;
-    box-shadow: 0 14px 30px rgba(0, 0, 0, 0.45);
+    box-shadow: 0 14px 28px rgba(0, 0, 0, 0.5);
   }}
   .term-bar {{
-    background: #1e293b;
-    padding: 8px 14px;
+    background: #162032;
+    padding: 7px 14px;
     display: flex;
     align-items: center;
-    gap: 7px;
+    justify-content: space-between;
     border-bottom: 1px solid #334155;
-    font-size: 13px;
+    font-size: 12px;
     color: #cbd5e1;
   }}
-  .dot {{ width: 10px; height: 10px; border-radius: 50%; display: inline-block; }}
+  .term-dots {{ display: flex; align-items: center; gap: 6px; }}
+  .dot {{ width: 9px; height: 9px; border-radius: 50%; display: inline-block; }}
   .r {{ background: #ef4444; }}
   .y {{ background: #f59e0b; }}
   .g {{ background: #22c55e; }}
   pre.term-body {{
     margin: 0;
-    padding: 14px 18px;
+    padding: 13px 16px;
     font-family: "Cascadia Code", Consolas, monospace;
-    font-size: 14px;
+    font-size: 13.5px;
     line-height: 1.42;
     white-space: pre-wrap;
     word-break: break-word;
     color: #e2e8f0;
   }}
   pre.term-body.compact {{
-    font-size: 12.4px;
+    font-size: 12.1px;
     line-height: 1.32;
     padding: 10px 14px;
   }}
@@ -263,52 +327,120 @@ def render_frame(
   .t-fail {{ color: #f87171; font-weight: 700; }}
   .t-warn {{ color: #fbbf24; font-weight: 700; }}
   .t-info {{ color: #c084fc; font-weight: 700; }}
-  table.tbl {{
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 13.5px;
-    background: #0f172a;
-    border: 1px solid #334155;
+  .cursor {{
+    display: inline-block;
+    width: 8px;
+    height: 15px;
+    background: #38bdf8;
+    vertical-align: middle;
+    margin-left: 3px;
   }}
-  table.tbl th, table.tbl td {{
-    border: 1px solid #334155;
-    padding: 7px 10px;
-    text-align: left;
+  .side-stack {{
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
   }}
-  table.tbl th {{
-    background: #1e3a8a;
+  .metric-box {{
+    background: rgba(15, 23, 42, 0.92);
+    border: 1px solid #334155;
+    border-radius: 9px;
+    padding: 11px 14px;
+  }}
+  .metric-box .lbl {{
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: #94a3b8;
+    margin-bottom: 3px;
+  }}
+  .metric-box .val {{
+    font-size: 19px;
+    font-weight: 700;
     color: #f8fafc;
   }}
-  .footer {{
-    border-top: 1px solid #1e293b;
-    padding-top: 9px;
-  }}
-  .caption {{
-    font-size: 14px;
+  .metric-box .sub {{
+    font-size: 12.5px;
     color: #cbd5e1;
-    margin-bottom: 8px;
+    margin-top: 3px;
+    line-height: 1.32;
   }}
-  .nav {{
-    display: grid;
-    grid-template-columns: repeat(7, 1fr);
-    gap: 6px;
+  .pipeline-row {{
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+    margin-top: 10px;
   }}
-  .nav-item {{
-    text-align: center;
-    font-size: 11.5px;
-    padding: 5px 4px;
-    border-radius: 5px;
-    background: #1e293b;
+  .stage-box {{
+    flex: 1;
+    background: rgba(15, 23, 42, 0.92);
+    border: 1.5px solid #2563eb;
+    border-radius: 9px;
+    padding: 12px 11px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }}
+  .stage-box.planned {{
+    border: 1.5px dashed #f59e0b;
+    background: rgba(120, 53, 15, 0.16);
+  }}
+  .stage-num {{
+    font-size: 11px;
+    font-weight: 700;
+    color: #60a5fa;
+    text-transform: uppercase;
+  }}
+  .stage-box.planned .stage-num {{ color: #fbbf24; }}
+  .stage-title {{
+    font-size: 14.5px;
+    font-weight: 700;
+    color: #f8fafc;
+    margin: 4px 0;
+  }}
+  .stage-desc {{
+    font-size: 12.5px;
+    color: #cbd5e1;
+    line-height: 1.35;
+  }}
+  .arrow-col {{
+    display: flex;
+    align-items: center;
+    color: #475569;
+    font-size: 18px;
+    font-weight: 700;
+  }}
+  .footer {{
+    padding-top: 10px;
+  }}
+  .footer-row {{
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 7px;
+    font-size: 12.5px;
     color: #94a3b8;
+  }}
+  .chap-pill {{
+    background: rgba(30, 58, 138, 0.45);
+    border: 1px solid rgba(59, 130, 246, 0.45);
+    color: #bfdbfe;
+    padding: 3px 10px;
+    border-radius: 999px;
     font-weight: 600;
+    font-size: 12px;
   }}
-  .nav-item.done {{
-    background: #1e3a8a;
-    color: #dbeafe;
+  .progress-track {{
+    width: 100%;
+    height: 4px;
+    background: #1e293b;
+    border-radius: 999px;
+    overflow: hidden;
   }}
-  .nav-item.active {{
-    background: #2563eb;
-    color: #ffffff;
+  .progress-fill {{
+    height: 100%;
+    width: {progress_pct:.1f}%;
+    background: linear-gradient(90deg, #0ea5e9, #3b82f6);
+    border-radius: 999px;
   }}
 </style>
 </head>
@@ -316,17 +448,23 @@ def render_frame(
   <div class="frame">
     <div>
       <div class="topbar">
-        <div class="tag">{html.escape(header_tag)}</div>
-        <div class="student">Serhat Yavuz (2411011053) &bull; Computer Engineering &bull; github.com/serhatvs/JARVIS-RAG</div>
+        <div class="brand"><span class="brand-dot"></span> JARVIS Knowledge Engine</div>
+        <div class="meta">SGN210 Term Project &bull; Round 1 Walkthrough &bull; github.com/serhatvs/JARVIS-RAG</div>
       </div>
-      <h1>{html.escape(title)}</h1>
+      <div class="headline">
+        <h1>{html.escape(title)}</h1>
+        <p>{html.escape(subtitle)}</p>
+      </div>
     </div>
     <div class="main">
       {body_html}
     </div>
     <div class="footer">
-      <div class="caption">{html.escape(caption)}</div>
-      <div class="nav">{nav_html}</div>
+      <div class="footer-row">
+        <div class="chap-pill">{html.escape(chapter_label)}</div>
+        <div>Local CPU Prototype &bull; Free &amp; Open-Source Stack &bull; Zero Personal Data</div>
+      </div>
+      <div class="progress-track"><div class="progress-fill"></div></div>
     </div>
   </div>
 </body>
@@ -362,25 +500,28 @@ def encode_scene(
     scene_dur: float,
     out_mp4: Path,
 ) -> None:
-    """Encode 1 or more PNG frames synced to one audio track into a 1280x720 H.264/AAC MP4."""
+    """Encode 1 or more PNG frames with smooth fade-in/out synced to audio."""
     cmd = ["ffmpeg", "-y"]
     for png, dur in frames:
         cmd.extend(["-loop", "1", "-t", f"{dur:.3f}", "-i", str(png)])
     cmd.extend(["-i", str(audio_path)])
 
     audio_idx = len(frames)
+    fade_out_st = max(0.25, scene_dur - 0.25)
+    v_fade = f"fade=t=in:st=0:d=0.22,fade=t=out:st={fade_out_st:.3f}:d=0.22"
+
     if len(frames) == 1:
         cmd.extend([
             "-filter_complex",
-            f"[{audio_idx}:a]apad=pad_dur=0.60[a]",
-            "-map", "0:v",
+            f"[0:v]{v_fade}[v];[{audio_idx}:a]apad=pad_dur=0.55[a]",
+            "-map", "[v]",
             "-map", "[a]",
         ])
     else:
         concat_inputs = "".join(f"[{i}:v]" for i in range(len(frames)))
         cmd.extend([
             "-filter_complex",
-            f"{concat_inputs}concat=n={len(frames)}:v=1:a=0[v];[{audio_idx}:a]apad=pad_dur=0.60[a]",
+            f"{concat_inputs}concat=n={len(frames)}:v=1:a=0,{v_fade}[v];[{audio_idx}:a]apad=pad_dur=0.55[a]",
             "-map", "[v]",
             "-map", "[a]",
         ])
@@ -401,335 +542,620 @@ def encode_scene(
         raise RuntimeError(f"ffmpeg scene encode failed for {out_mp4.name}: {proc.stderr}")
 
 
-def build_scenes(work_dir: Path) -> list[dict]:
+def build_similarity_chart_svg(eval_data: dict, sweep_data: list) -> str:
+    """Build a clean horizontal cosine-similarity bar chart for T1-T7 with 0.30/0.40/0.50 lines."""
+    tests = [r for r in eval_data["results"] if r["score"] is not None]
+    width, height = 740, 355
+    pad_l, pad_r, pad_t, pad_b = 165, 55, 48, 38
+    plot_w = width - pad_l - pad_r
+    plot_h = height - pad_t - pad_b
+    row_h = plot_h / len(tests)
+
+    def x_pos(val: float) -> float:
+        return pad_l + max(0.0, min(1.0, val)) * plot_w
+
+    svg_parts = [
+        f'<svg viewBox="0 0 {width} {height}" width="100%" height="340" xmlns="http://www.w3.org/2000/svg">',
+        '<rect width="100%" height="100%" rx="8" fill="#0b1220"/>',
+    ]
+
+    for tick in (0.0, 0.2, 0.4, 0.6, 0.8, 1.0):
+        tx = x_pos(tick)
+        svg_parts.append(
+            f'<line x1="{tx:.1f}" y1="{pad_t}" x2="{tx:.1f}" y2="{height - pad_b}" '
+            'stroke="#1e293b" stroke-width="1"/>'
+        )
+        svg_parts.append(
+            f'<text x="{tx:.1f}" y="{height - 14}" fill="#94a3b8" font-size="11" '
+            f'text-anchor="middle" font-family="Segoe UI, Arial">{tick:.1f}</text>'
+        )
+
+    # Non-overlapping threshold markers: 0.30 left-anchored, 0.40 raised center, 0.50 right-anchored
+    for thr, col, lbl, anchor, ly, dx in (
+        (0.30, "#f59e0b", "0.30 (T7 FP)", "end", pad_t - 10, -4),
+        (0.40, "#38bdf8", "0.40 (Active)", "middle", pad_t - 26, 0),
+        (0.50, "#a855f7", "0.50 (T3 FN)", "start", pad_t - 10, 4),
+    ):
+        tx = x_pos(thr)
+        sw = "2.2" if thr == 0.40 else "1.4"
+        svg_parts.append(
+            f'<line x1="{tx:.1f}" y1="{pad_t - 4}" x2="{tx:.1f}" y2="{height - pad_b + 4}" '
+            f'stroke="{col}" stroke-width="{sw}" stroke-dasharray="5,4"/>'
+        )
+        svg_parts.append(
+            f'<text x="{tx + dx:.1f}" y="{ly}" fill="{col}" font-size="11" font-weight="700" '
+            f'text-anchor="{anchor}" font-family="Segoe UI, Arial">{lbl}</text>'
+        )
+
+    # Bars
+    for idx, r in enumerate(tests):
+        score = float(r["score"])
+        y = pad_t + idx * row_h + 7
+        bh = row_h - 14
+        bw = max(2.0, score * plot_w)
+        if not r["passed"]:
+            color = "#ef4444"
+        elif r["status"] == "FOUND":
+            color = "#22c55e"
+        else:
+            color = "#f59e0b"
+
+        short_lbl = f"{r['id']}: {r['category'].split(' ')[0]}"
+        svg_parts.append(
+            f'<text x="{pad_l - 10}" y="{y + bh / 2 + 4:.1f}" fill="#e2e8f0" font-size="12.5" '
+            f'font-weight="600" text-anchor="end" font-family="Segoe UI, Arial">{html.escape(short_lbl)}</text>'
+        )
+        svg_parts.append(
+            f'<rect x="{pad_l}" y="{y:.1f}" width="{bw:.1f}" height="{bh:.1f}" rx="4" fill="{color}" fill-opacity="0.88"/>'
+        )
+        tag = f"{score:.3f} ({r['status']} / {'PASS' if r['passed'] else 'FAIL'})"
+        svg_parts.append(
+            f'<text x="{pad_l + bw + 8:.1f}" y="{y + bh / 2 + 4:.1f}" fill="#f8fafc" font-size="11.5" '
+            f'font-weight="700" font-family="Cascadia Code, Consolas, monospace">{html.escape(tag)}</text>'
+        )
+
+    svg_parts.append("</svg>")
+    return "\n".join(svg_parts)
+
+
+def split_eval_blocks(eval_out: str) -> tuple[str, dict[str, str], str]:
+    """Extract header and T1..T8 individual blocks verbatim from --run-tests output."""
+    lines = eval_out.splitlines()
+    header_lines: list[str] = []
+    blocks: dict[str, list[str]] = {}
+    summary_lines: list[str] = []
+    cur_key: str | None = None
+
+    for line in lines:
+        m = re.match(r"^(T[1-8])\s+-", line)
+        if m:
+            cur_key = m.group(1)
+            blocks[cur_key] = [line]
+        elif line.startswith("Test summary:"):
+            cur_key = None
+            summary_lines.append(line)
+        elif cur_key is not None:
+            blocks[cur_key].append(line)
+        else:
+            header_lines.append(line)
+
+    return "\n".join(header_lines).strip(), {k: "\n".join(v).strip() for k, v in blocks.items()}, "\n".join(summary_lines).strip()
+
+
+def build_scenes() -> list[dict]:
     q1_out = run_prototype(["--question", "Which local database does the application use?", "--top-k", "3"])
     q2_out = run_prototype(["--question", "What is the application's monthly operating cost?", "--top-k", "3"])
     q3_out = run_prototype(["--question", "Restart the FastAPI backend service", "--top-k", "3"])
     eval_out = run_prototype(["--run-tests", "--top-k", "3", "--threshold", "0.40"])
 
-    sweep_data = json.loads(SWEEP_JSON.read_text(encoding="utf-8"))
     eval_data = json.loads(EVAL_JSON.read_text(encoding="utf-8"))
+    sweep_data = json.loads(SWEEP_JSON.read_text(encoding="utf-8"))
+    eval_hdr, t_blocks, eval_sum = split_eval_blocks(eval_out)
+    chart_svg = build_similarity_chart_svg(eval_data, sweep_data)
 
-    marker_t5 = "\nT5 - Out-of-corpus refusal"
-    idx_t5 = eval_out.find(marker_t5)
-    marker_t6 = "\nT6 - Multi-document synthesis"
-    idx_t6 = eval_out.find(marker_t6)
-    if idx_t5 == -1 or idx_t6 == -1:
-        raise RuntimeError("Could not split eval output at T5/T6 markers.")
-
-    eval_part1 = eval_out[:idx_t5].strip()
-    eval_part2 = eval_out[idx_t6 + 1:].strip()
-
-    # Build threshold sweep HTML rows
-    sweep_html_rows = []
-    for row in sweep_data:
-        thr = float(row["threshold"])
-        o = row["outcomes"]
-        t3_s = f"{'PASS' if o['T3']['passed'] else 'FAIL'} ({o['T3']['status']})"
-        t6_s = f"{'PASS' if o['T6']['passed'] else 'FAIL'} ({o['T6']['status']})"
-        t7_s = f"{'PASS' if o['T7']['passed'] else 'FAIL'} ({o['T7']['status']})"
-        note = {
-            0.3: "Too permissive: T7 distractor passes (false positive)",
-            0.4: "Best balance: keeps T3 paraphrase, rejects T5 & T7",
-            0.5: "Too strict: rejects valid paraphrase T3 (0.454)",
-        }[round(thr, 1)]
-        sweep_html_rows.append(
-            f"<tr><td><strong>{thr:.2f}</strong></td><td><strong>{row['passed']}/{row['total']}</strong></td>"
-            f"<td>{t3_s}</td><td>{t6_s}</td><td>{t7_s}</td><td>{note}</td></tr>"
-        )
-
-    # Scene definitions (target ~160–175 seconds total)
     scenes = [
         {
             "idx": 0,
-            "tag": "SGN210 Term Project — Round 1 Walkthrough",
-            "title": "JARVIS Knowledge Engine: Problem & Motivation",
-            "caption": "Problem framing: grounding AI assistant answers in local evidence instead of LLM memory.",
             "narration": (
-                "Hello, I am Serhat Yavuz, ID 2411011053, presenting Round 1 of JARVIS Knowledge Engine, "
-                "my solo Computer Engineering project. "
-                "Standalone LLMs cannot inspect private project files, go stale, and may hallucinate without citations. "
-                "JARVIS Knowledge Engine adds a Retrieval-Augmented Generation subsystem that returns grounded excerpts "
-                "with chunk provenance and safely refuses unsupported questions."
+                "This is the Round 1 walkthrough for the JARVIS Knowledge Engine, a RAG subsystem for the SGN210 term project. "
+                "Standalone language models cannot read local project files, go out of date, and often guess without sources. "
+                "Our goal is to retrieve grounded passages with exact chunk citations and refuse when evidence is missing."
             ),
             "frames": [
-                lambda p: render_frame(
-                    0,
-                    "SGN210 Term Project — Round 1 Walkthrough",
-                    "JARVIS Knowledge Engine: Problem & Motivation",
-                    """
-                    <div class="grid-2">
-                      <div class="card">
-                        <h2>Why Standalone LLMs Fall Short</h2>
-                        <ul>
-                          <li><strong>No Local Corpus Access:</strong> Parametric weights cannot query project-specific specifications or technical notes.</li>
-                          <li><strong>Hallucination Risk:</strong> Models may fabricate plausible answers even when facts are absent.</li>
-                          <li><strong>Missing Provenance:</strong> Users cannot trace claims back to exact source files or chunks.</li>
-                        </ul>
-                      </div>
-                      <div class="card">
-                        <h2>Round 1 Goal &amp; Safety Scope</h2>
-                        <ul>
-                          <li><strong>Primary User:</strong> Developer or technical user querying JARVIS over documented specs.</li>
-                          <li><strong>Grounded Lookup:</strong> Return supporting passage, chunk ID, and cosine similarity score.</li>
-                          <li><strong>Safe Refusal &amp; Control:</strong> Abstain below threshold; keep action queries simulated behind human approval.</li>
-                        </ul>
-                      </div>
-                    </div>
-                    <div class="card" style="margin-top:16px;">
-                      <span class="badge">Free &amp; Local CPU</span>
-                      <span class="badge">Zero Personal Data</span>
-                      <span class="badge">Public Repo: github.com/serhatvs/JARVIS-RAG</span>
-                    </div>
-                    """,
-                    "Problem framing: grounding AI assistant answers in local evidence instead of LLM memory.",
-                    p,
+                (
+                    1.0,
+                    lambda p: render_frame(
+                        0,
+                        10.0,
+                        "Problem Framing & Grounded Retrieval Goal",
+                        "Why a dedicated RAG subsystem is needed instead of relying on standalone LLM memory",
+                        """
+                        <div class="grid-2">
+                          <div class="card err-card">
+                            <h2><span class="pill pill-red">Problem</span> Standalone LLM Limits</h2>
+                            <ul>
+                              <li><strong>Blind to Local Files:</strong> Parametric weights cannot inspect private or project-specific documentation.</li>
+                              <li><strong>Hallucination Risk:</strong> Models produce fluent guesses even when supporting facts do not exist.</li>
+                              <li><strong>No Provenance:</strong> Answers lack verifiable file names, chunk IDs, or similarity evidence.</li>
+                            </ul>
+                          </div>
+                          <div class="card ok-card">
+                            <h2><span class="pill pill-green">Goal</span> JARVIS Knowledge Engine</h2>
+                            <ul>
+                              <li><strong>Grounded Lookup:</strong> Retrieve relevant passages from a curated local corpus with exact chunk citations.</li>
+                              <li><strong>Safe Abstention:</strong> Refuse automatically when cosine similarity falls below the threshold.</li>
+                              <li><strong>Human Control:</strong> Keep action-oriented queries simulated behind an approval gate.</li>
+                            </ul>
+                          </div>
+                        </div>
+                        <div class="pipeline-row" style="margin-top:16px;">
+                          <div class="stage-box"><div class="stage-num">Input</div><div class="stage-title">User Query</div><div class="stage-desc">Validated non-empty question</div></div>
+                          <div class="arrow-col">&rarr;</div>
+                          <div class="stage-box"><div class="stage-num">Search</div><div class="stage-title">ChromaDB Top-3</div><div class="stage-desc">Cosine similarity over 23 chunks</div></div>
+                          <div class="arrow-col">&rarr;</div>
+                          <div class="stage-box"><div class="stage-num">Gate</div><div class="stage-title">Score &ge; 0.40?</div><div class="stage-desc">Accept cited excerpt or ABSTAIN</div></div>
+                        </div>
+                        """,
+                        p,
+                    ),
                 )
             ],
         },
         {
             "idx": 1,
-            "tag": "Architecture & Open-Source Baseline",
-            "title": "Five-Stage Pipeline & Cinnamon/kotaemon Baseline",
-            "caption": "Modular architecture built on the open-source kotaemon baseline plus standalone Round 1 code.",
             "narration": (
-                "The repository uses Cinnamon Kotaemon as an open-source baseline for Round 2 UI integration, "
-                "while Round 1 validates the retrieval layer in rag prototype dot py over 6 documents and 23 chunks. "
-                "Everything runs locally on CPU with zero paid APIs: "
-                "paragraph chunking, all MiniLM L6 v2 embeddings, persistent ChromaDB cosine indexing, "
-                "Top 3 ranking, and a 0.40 abstention threshold."
+                "For Round 1, there is no graphical UI or in-app view yet. "
+                "We kept Round 1 as a command-line prototype in rag prototype dot py to verify retrieval, citations, and refusal logic first. "
+                "The repo retains Cinnamon Kotaemon as a reference baseline for building the visual UI and JARVIS integration in Round 2. "
+                "Everything runs locally on CPU with zero paid APIs: 6 documents split into 23 chunks, embedded with all MiniLM L6 v2, indexed in ChromaDB, and gated at 0.40."
             ),
             "frames": [
-                lambda p: render_frame(
-                    1,
-                    "Architecture & Open-Source Baseline",
-                    "Five-Stage Pipeline & Cinnamon/kotaemon Baseline",
-                    """
-                    <div class="grid-2">
-                      <div class="card">
-                        <h2>Round 1 Implemented Pipeline</h2>
-                        <ul>
-                          <li><strong>1. Ingestion:</strong> UTF-8 <code>.txt</code>/<code>.md</code> chunking (&le;500 chars, deterministic IDs).</li>
-                          <li><strong>2. Embeddings:</strong> Local CPU <code>all-MiniLM-L6-v2</code> (384-d normalized vectors).</li>
-                          <li><strong>3. Vector Store:</strong> Persistent ChromaDB HNSW cosine collection.</li>
-                          <li><strong>4. Top-3 + Gate:</strong> Ranked Top-3 retrieval; <code>ABSTAIN</code> when score &lt; <code>0.40</code>.</li>
-                          <li><strong>5. Round 2 Target:</strong> Local Ollama LLM synthesis &amp; FastAPI JARVIS API.</li>
-                        </ul>
-                      </div>
-                      <div class="card">
-                        <h2>Corpus &amp; Baseline Attribution</h2>
-                        <ul>
-                          <li><strong>Open-Source Baseline:</strong> <code>Cinnamon/kotaemon</code> preserved in repo for Round 2 integration.</li>
-                          <li><strong>Synthetic Docs (4):</strong> <code>architecture.md</code>, <code>hardware_notes.txt</code>, <code>schedule.txt</code>, <code>jarvis_modules.md</code>.</li>
-                          <li><strong>Public Docs (2):</strong> <code>linux_cli_reference.md</code> (Linux man-pages) &amp; <code>rag_concepts_reference.md</code>.</li>
-                          <li><strong>Privacy:</strong> 23 chunks total; zero personal data or keys.</li>
-                        </ul>
-                      </div>
-                    </div>
-                    """,
-                    "Modular architecture built on the open-source kotaemon baseline plus standalone Round 1 code.",
-                    p,
+                (
+                    1.0,
+                    lambda p: render_frame(
+                        1,
+                        24.0,
+                        "Architecture & Why Round 1 Is CLI-Only (No UI Yet)",
+                        "Verifying retrieval, citations, and refusal logic in rag_prototype.py before Round 2 UI integration",
+                        """
+                        <div class="card warn-card" style="margin-bottom:14px;">
+                          <h2><span class="pill pill-amber">Scope Notice</span> No Graphical UI / In-App View in Round 1</h2>
+                          <div style="font-size:14.5px; line-height:1.45;">
+                            Round 1 intentionally runs as a <strong>command-line prototype (<code>rag_prototype.py</code>)</strong> to isolate and test core retrieval accuracy first.
+                            <strong><code>Cinnamon/kotaemon</code></strong> is retained in the repo as our open-source baseline for building the visual UI &amp; JARVIS app integration in <strong>Round 2</strong>.
+                          </div>
+                        </div>
+                        <div class="pipeline-row">
+                          <div class="stage-box"><div class="stage-num">Stage 1 &bull; Built</div><div class="stage-title">Ingestion</div><div class="stage-desc">6 files &rarr; 23 chunks (&le;500 chars, stable IDs)</div></div>
+                          <div class="arrow-col">&rarr;</div>
+                          <div class="stage-box"><div class="stage-num">Stage 2 &bull; Built</div><div class="stage-title">Embeddings</div><div class="stage-desc">Local CPU <code>all-MiniLM-L6-v2</code> (384-d)</div></div>
+                          <div class="arrow-col">&rarr;</div>
+                          <div class="stage-box"><div class="stage-num">Stage 3 &bull; Built</div><div class="stage-title">ChromaDB</div><div class="stage-desc">Persistent HNSW cosine vector index</div></div>
+                          <div class="arrow-col">&rarr;</div>
+                          <div class="stage-box"><div class="stage-num">Stage 4 &bull; Built</div><div class="stage-title">Top-3 + Gate</div><div class="stage-desc">Threshold <code>0.40</code> &amp; <code>ABSTAIN</code> refusal</div></div>
+                          <div class="arrow-col">&rarr;</div>
+                          <div class="stage-box planned"><div class="stage-num">Stage 5 &bull; Round 2</div><div class="stage-title">Ollama + UI</div><div class="stage-desc">Grounded LLM synthesis &amp; Kotaemon UI</div></div>
+                        </div>
+                        """,
+                        p,
+                    ),
                 )
             ],
         },
         {
             "idx": 2,
-            "tag": "Live Prototype Demonstration — Query 1",
-            "title": "Live Query: Direct Factual Lookup with Top-3 Citations",
-            "caption": "Live execution of rag_prototype.py returning FOUND (0.746) and Top-3 ranked candidates.",
             "narration": (
-                "Here is a live factual query: Which local database does the application use? "
-                "ChromaDB returns SQLite and FastAPI from architecture dot m d chunk 1 "
-                "at cosine similarity 0.746, well above the 0.40 threshold, along with Top 3 candidate scores."
+                "Here is the CLI running live: Which local database does the application use? "
+                "It indexes 23 chunks and returns SQLite and FastAPI from architecture dot m d chunk 1 "
+                "at cosine similarity 0.746, alongside the Top 3 ranked candidates."
             ),
             "frames": [
-                lambda p: render_frame(
-                    2,
-                    "Live Prototype Demonstration — Query 1",
-                    "Live Query: Direct Factual Lookup with Top-3 Citations",
-                    f"""
-                    <div class="terminal">
-                      <div class="term-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span><span>PowerShell — JARVIS-RAG</span></div>
-                      <pre class="term-body">{colorize_terminal('$ python rag_prototype.py --question "Which local database does the application use?" --top-k 3\nIndexed 23 chunks from sample_docs.\n\nQuerying ChromaDB cosine index (threshold: 0.40, top_k: 3)...')}</pre>
-                    </div>
-                    """,
-                    "Step 1: Running live query against the 23-chunk local ChromaDB index...",
-                    p,
+                (
+                    0.24,
+                    lambda p: render_frame(
+                        2,
+                        33.0,
+                        "Live CLI Demo #1: Grounded Factual Lookup",
+                        "Executing rag_prototype.py locally on CPU against the 23-chunk ChromaDB index",
+                        f"""
+                        <div class="terminal">
+                          <div class="term-bar"><div class="term-dots"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span></div><span>CLI Prototype — Live Run</span></div>
+                          <pre class="term-body">{colorize_terminal('$ python rag_prototype.py --question "Which local database does the application use?" --top-k 3')}<span class="cursor"></span></pre>
+                        </div>
+                        """,
+                        p,
+                    ),
                 ),
-                lambda p: render_frame(
-                    2,
-                    "Live Prototype Demonstration — Query 1",
-                    "Live Query: Direct Factual Lookup with Top-3 Citations",
-                    f"""
-                    <div class="terminal">
-                      <div class="term-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span><span>PowerShell — JARVIS-RAG</span></div>
-                      <pre class="term-body">{colorize_terminal('$ python rag_prototype.py --question "Which local database does the application use?" --top-k 3\n' + q1_out)}</pre>
-                    </div>
-                    """,
-                    "Live output: FOUND at score 0.746 with exact citation architecture.md::chunk-001 and Top-3 scores.",
-                    p,
+                (
+                    0.34,
+                    lambda p: render_frame(
+                        2,
+                        38.0,
+                        "Live CLI Demo #1: Grounded Factual Lookup",
+                        "Executing rag_prototype.py locally on CPU against the 23-chunk ChromaDB index",
+                        f"""
+                        <div class="terminal">
+                          <div class="term-bar"><div class="term-dots"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span></div><span>CLI Prototype — Live Run</span></div>
+                          <pre class="term-body">{colorize_terminal('$ python rag_prototype.py --question "Which local database does the application use?" --top-k 3\n' + q1_out)}</pre>
+                        </div>
+                        """,
+                        p,
+                    ),
+                ),
+                (
+                    0.42,
+                    lambda p: render_frame(
+                        2,
+                        42.0,
+                        "Live CLI Demo #1: Grounded Factual Lookup",
+                        "Verified verbatim retrieval with primary chunk citation and Top-3 ranking",
+                        f"""
+                        <div class="grid-main-side">
+                          <div class="terminal">
+                            <div class="term-bar"><div class="term-dots"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span></div><span>CLI Prototype — Live Run</span></div>
+                            <pre class="term-body">{colorize_terminal('$ python rag_prototype.py --question "Which local database does the application use?" --top-k 3\n' + q1_out)}</pre>
+                          </div>
+                          <div class="side-stack">
+                            <div class="metric-box" style="border-color:#22c55e;">
+                              <div class="lbl">Status &amp; Cosine Score</div>
+                              <div class="val" style="color:#4ade80;">FOUND &bull; 0.746</div>
+                              <div class="sub">Clears <code>0.40</code> threshold by +0.346</div>
+                            </div>
+                            <div class="metric-box">
+                              <div class="lbl">Primary Provenance</div>
+                              <div class="val" style="font-size:15px;">architecture.md::chunk-001</div>
+                              <div class="sub">Extracts SQLite + FastAPI verbatim</div>
+                            </div>
+                            <div class="metric-box">
+                              <div class="lbl">Top-3 Context Window</div>
+                              <div class="sub">#1 architecture.md (0.746)<br>#2 hardware_notes.txt (0.254)<br>#3 jarvis_modules.md (0.202)</div>
+                            </div>
+                          </div>
+                        </div>
+                        """,
+                        p,
+                    ),
                 ),
             ],
         },
         {
             "idx": 3,
-            "tag": "Live Prototype Demonstration — Safety & Refusal",
-            "title": "Live Queries: Safe Refusal & Simulated Action Approval Gate",
-            "caption": "Demonstrating ABSTAIN below 0.40 and the read-only human-approval safety gate.",
             "narration": (
-                "Next, two safety checks. "
-                "On an out-of-corpus question—monthly operating cost—similarity is 0.288, so the gate returns ABSTAIN. "
-                "On an operational command to restart the FastAPI service, "
-                "the Safety Gate flags it as simulated only, requiring explicit human approval."
+                "Next, two safety checks in the terminal. "
+                "When asked for monthly operating cost, absent from the docs, similarity is only 0.288, so it returns ABSTAIN. "
+                "When given an action request like Restart the FastAPI backend service, "
+                "the Safety Gate flags it as simulated only behind human approval, executing nothing."
             ),
             "frames": [
-                lambda p: render_frame(
-                    3,
-                    "Live Prototype Demonstration — Safety & Refusal",
-                    "Live Queries: Safe Refusal & Simulated Action Approval Gate",
-                    f"""
-                    <div class="terminal">
-                      <div class="term-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span><span>PowerShell — JARVIS-RAG</span></div>
-                      <pre class="term-body compact">{colorize_terminal('$ python rag_prototype.py --question "What is the application\'s monthly operating cost?" --top-k 3\n' + q2_out)}</pre>
-                    </div>
-                    """,
-                    "Out-of-corpus query safely returns ABSTAIN (0.288 < 0.40).",
-                    p,
+                (
+                    0.22,
+                    lambda p: render_frame(
+                        3,
+                        48.0,
+                        "Live CLI Demo #2: Safe Refusal & Human-Approval Gate",
+                        "Testing out-of-corpus abstention and simulated action protection in the terminal",
+                        f"""
+                        <div class="terminal">
+                          <div class="term-bar"><div class="term-dots"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span></div><span>CLI Prototype — Safety Checks</span></div>
+                          <pre class="term-body compact">{colorize_terminal('$ python rag_prototype.py --question "What is the application\'s monthly operating cost?" --top-k 3')}<span class="cursor"></span></pre>
+                        </div>
+                        """,
+                        p,
+                    ),
                 ),
-                lambda p: render_frame(
-                    3,
-                    "Live Prototype Demonstration — Safety & Refusal",
-                    "Live Queries: Safe Refusal & Simulated Action Approval Gate",
-                    f"""
-                    <div class="terminal">
-                      <div class="term-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span><span>PowerShell — JARVIS-RAG</span></div>
-                      <pre class="term-body compact">{colorize_terminal('$ python rag_prototype.py --question "What is the application\'s monthly operating cost?" --top-k 3\n' + q2_out + '\n\n$ python rag_prototype.py --question "Restart the FastAPI backend service" --top-k 3\n' + q3_out)}</pre>
-                    </div>
-                    """,
-                    "Operational queries trigger the read-only Safety Gate requiring explicit human approval.",
-                    p,
+                (
+                    0.38,
+                    lambda p: render_frame(
+                        3,
+                        53.0,
+                        "Live CLI Demo #2: Safe Refusal & Human-Approval Gate",
+                        "Testing out-of-corpus abstention and simulated action protection in the terminal",
+                        f"""
+                        <div class="grid-main-side">
+                          <div class="terminal">
+                            <div class="term-bar"><div class="term-dots"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span></div><span>CLI Prototype — Safety Checks</span></div>
+                            <pre class="term-body compact">{colorize_terminal('$ python rag_prototype.py --question "What is the application\'s monthly operating cost?" --top-k 3\n' + q2_out)}</pre>
+                          </div>
+                          <div class="side-stack">
+                            <div class="metric-box" style="border-color:#f59e0b;">
+                              <div class="lbl">Refusal Triggered</div>
+                              <div class="val" style="color:#fbbf24;">ABSTAIN &bull; 0.288</div>
+                              <div class="sub">Below <code>0.40</code> threshold &rarr; refuses instead of hallucinating</div>
+                            </div>
+                          </div>
+                        </div>
+                        """,
+                        p,
+                    ),
+                ),
+                (
+                    0.40,
+                    lambda p: render_frame(
+                        3,
+                        58.0,
+                        "Live CLI Demo #2: Safe Refusal & Human-Approval Gate",
+                        "Testing out-of-corpus abstention and simulated action protection in the terminal",
+                        f"""
+                        <div class="grid-main-side">
+                          <div class="terminal">
+                            <div class="term-bar"><div class="term-dots"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span></div><span>CLI Prototype — Safety Checks</span></div>
+                            <pre class="term-body compact">{colorize_terminal('$ python rag_prototype.py --question "What is the application\'s monthly operating cost?" --top-k 3\n' + q2_out + '\n\n$ python rag_prototype.py --question "Restart the FastAPI backend service" --top-k 3\n' + q3_out)}</pre>
+                          </div>
+                          <div class="side-stack">
+                            <div class="metric-box" style="border-color:#f59e0b;">
+                              <div class="lbl">Refusal Check</div>
+                              <div class="val" style="color:#fbbf24;">ABSTAIN &bull; 0.288</div>
+                              <div class="sub">Zero hallucinated cost figures</div>
+                            </div>
+                            <div class="metric-box" style="border-color:#f59e0b; background:rgba(120,53,15,0.28);">
+                              <div class="lbl">Human Approval Gate</div>
+                              <div class="val" style="font-size:16px; color:#fcd34d;">SIMULATED ONLY</div>
+                              <div class="sub">Operational requests require explicit human confirmation; prototype is read-only.</div>
+                            </div>
+                          </div>
+                        </div>
+                        """,
+                        p,
+                    ),
                 ),
             ],
         },
         {
             "idx": 4,
-            "tag": "Automated Evaluation Suite — Part 1 (T1–T4)",
-            "title": "Running the 8-Case Suite: Normal & Linux Docs Retrieval",
-            "caption": "Tests T1–T4 verify direct lookup, schedule lookup, semantic paraphrase, and public Linux docs.",
             "narration": (
-                "Running the 8-case suite at threshold 0.40: "
-                "T1 tests direct lookup, T2 schedule dates, T3 semantic paraphrase at 0.454, "
-                "and T4 retrieves systemctl status from public Linux docs at 0.791. All four pass."
+                "Running the 8-case suite at threshold 0.40: T1 verifies direct lookup, T2 checks schedule dates, "
+                "T3 checks the paraphrase Is the device energy efficient at 0.454, "
+                "and T4 retrieves systemctl status from public Linux notes at 0.791. All four pass."
             ),
             "frames": [
-                lambda p: render_frame(
-                    4,
-                    "Automated Evaluation Suite — Part 1 (T1–T4)",
-                    "Running the 8-Case Suite: Normal & Linux Docs Retrieval",
-                    f"""
-                    <div class="terminal">
-                      <div class="term-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span><span>PowerShell — --run-tests (T1–T4)</span></div>
-                      <pre class="term-body compact">{colorize_terminal('$ python rag_prototype.py --run-tests --top-k 3 --threshold 0.40\n' + eval_part1)}</pre>
-                    </div>
-                    """,
-                    "Verbatim --run-tests output for T1–T4 (4/4 normal retrieval checks PASS).",
-                    p,
-                )
+                (
+                    0.22,
+                    lambda p: render_frame(
+                        4,
+                        63.0,
+                        "Evaluation Suite (Part 1): Normal & Public Docs Retrieval",
+                        "Running --run-tests --top-k 3 --threshold 0.40 (stepping through T1–T4)",
+                        f"""
+                        <div class="terminal">
+                          <div class="term-bar"><div class="term-dots"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span></div><span>CLI Evaluation — T1</span></div>
+                          <pre class="term-body compact">{colorize_terminal('$ python rag_prototype.py --run-tests --top-k 3 --threshold 0.40\n' + eval_hdr + '\n\n' + t_blocks['T1'])}</pre>
+                        </div>
+                        """,
+                        p,
+                    ),
+                ),
+                (
+                    0.23,
+                    lambda p: render_frame(
+                        4,
+                        67.0,
+                        "Evaluation Suite (Part 1): Normal & Public Docs Retrieval",
+                        "Running --run-tests --top-k 3 --threshold 0.40 (stepping through T1–T4)",
+                        f"""
+                        <div class="terminal">
+                          <div class="term-bar"><div class="term-dots"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span></div><span>CLI Evaluation — T1–T2</span></div>
+                          <pre class="term-body compact">{colorize_terminal('$ python rag_prototype.py --run-tests --top-k 3 --threshold 0.40\n' + eval_hdr + '\n\n' + t_blocks['T1'] + '\n\n' + t_blocks['T2'])}</pre>
+                        </div>
+                        """,
+                        p,
+                    ),
+                ),
+                (
+                    0.25,
+                    lambda p: render_frame(
+                        4,
+                        71.0,
+                        "Evaluation Suite (Part 1): Normal & Public Docs Retrieval",
+                        "Running --run-tests --top-k 3 --threshold 0.40 (stepping through T1–T4)",
+                        f"""
+                        <div class="terminal">
+                          <div class="term-bar"><div class="term-dots"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span></div><span>CLI Evaluation — T1–T3</span></div>
+                          <pre class="term-body compact">{colorize_terminal('$ python rag_prototype.py --run-tests --top-k 3 --threshold 0.40\n' + eval_hdr + '\n\n' + t_blocks['T1'] + '\n\n' + t_blocks['T2'] + '\n\n' + t_blocks['T3'])}</pre>
+                        </div>
+                        """,
+                        p,
+                    ),
+                ),
+                (
+                    0.30,
+                    lambda p: render_frame(
+                        4,
+                        75.0,
+                        "Evaluation Suite (Part 1): Normal & Public Docs Retrieval",
+                        "All four normal retrieval tests pass with exact file and chunk citations",
+                        f"""
+                        <div class="grid-main-side">
+                          <div class="terminal">
+                            <div class="term-bar"><div class="term-dots"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span></div><span>CLI Evaluation — T1–T4</span></div>
+                            <pre class="term-body compact">{colorize_terminal('$ python rag_prototype.py --run-tests --top-k 3 --threshold 0.40\n' + t_blocks['T1'] + '\n\n' + t_blocks['T2'] + '\n\n' + t_blocks['T3'] + '\n\n' + t_blocks['T4'])}</pre>
+                          </div>
+                          <div class="side-stack">
+                            <div class="metric-box" style="border-color:#22c55e;">
+                              <div class="lbl">Normal Suite Score</div>
+                              <div class="val" style="color:#4ade80;">4 / 4 PASS</div>
+                              <div class="sub">T1 (0.746), T2 (0.783), T3 paraphrase (0.454), T4 Linux docs (0.791)</div>
+                            </div>
+                          </div>
+                        </div>
+                        """,
+                        p,
+                    ),
+                ),
             ],
         },
         {
             "idx": 5,
-            "tag": "Automated Evaluation Suite — Part 2 (T5–T8 & Sweep)",
-            "title": "Honest Failure Analysis (T6), Resilience (T8) & Threshold Sweep",
-            "caption": f"Suite scores {eval_data['passed']}/{eval_data['total']}: T6 exposes single-chunk limit even though Top-3 surfaced both sources.",
             "narration": (
-                "In T5 through T8: out-of-corpus T5 and GPU distractor T7 abstain correctly. "
+                "In the second half, out-of-corpus T5 and GPU distractor T7 abstain correctly. "
                 "T6 asks a multi-document question spanning FastAPI and 3.3 volts. "
-                "Top-3 surfaced both files, but single-chunk extraction cannot synthesize both, so T6 honestly fails—giving 7 of 8. "
+                "Top 3 found both files, but single-chunk extraction cannot merge them, so T6 honestly fails, giving 7 out of 8. "
                 "T8 verifies store error recovery, blank validation, and the action gate. "
                 "Our threshold sweep confirms 0.40 beats 0.30, which fails T7, and 0.50, which drops T3."
             ),
             "frames": [
-                lambda p: render_frame(
-                    5,
-                    "Automated Evaluation Suite — Part 2 (T5–T8 & Sweep)",
-                    "Honest Failure Analysis (T6), Resilience (T8) & Threshold Sweep",
-                    f"""
-                    <div class="terminal">
-                      <div class="term-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span><span>PowerShell — --run-tests (T6–T8)</span></div>
-                      <pre class="term-body compact">{colorize_terminal(eval_part2)}</pre>
-                    </div>
-                    """,
-                    "Verbatim T6 honest FAIL, T7 distractor PASS, and T8 store-failure & safety-gate PASS (7/8).",
-                    p,
+                (
+                    0.36,
+                    lambda p: render_frame(
+                        5,
+                        81.0,
+                        "Evaluation Suite (Part 2): T5 Refusal & Honest T6 Failure",
+                        "Top-3 retrieval covers both files in T6, exposing the single-chunk extractive boundary",
+                        f"""
+                        <div class="grid-main-side">
+                          <div class="terminal">
+                            <div class="term-bar"><div class="term-dots"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span></div><span>CLI Evaluation — T5 &amp; T6</span></div>
+                            <pre class="term-body compact">{colorize_terminal(t_blocks['T5'] + '\n\n' + t_blocks['T6'])}</pre>
+                          </div>
+                          <div class="side-stack">
+                            <div class="metric-box" style="border-color:#22c55e;">
+                              <div class="lbl">T5 Refusal</div>
+                              <div class="val" style="color:#4ade80;">PASS &bull; 0.288</div>
+                              <div class="sub">Safely abstains out-of-corpus</div>
+                            </div>
+                            <div class="metric-box" style="border-color:#ef4444; background:rgba(127,29,29,0.25);">
+                              <div class="lbl">Honest Round 1 Failure</div>
+                              <div class="val" style="color:#f87171;">T6 FAIL &bull; 0.363</div>
+                              <div class="sub">Top-3 surfaced both <code>hardware_notes.txt</code> (#2) &amp; <code>architecture.md</code> (#3), but extractive mode cannot merge 2 chunks.</div>
+                            </div>
+                          </div>
+                        </div>
+                        """,
+                        p,
+                    ),
                 ),
-                lambda p: render_frame(
-                    5,
-                    "Automated Evaluation Suite — Part 2 (T5–T8 & Sweep)",
-                    "Threshold Sensitivity Sweep (Observed Runs: 0.30 vs 0.40 vs 0.50)",
-                    f"""
-                    <table class="tbl">
-                      <thead>
-                        <tr><th>Threshold</th><th>Score</th><th>T3 Paraphrase (0.454)</th><th>T6 Multi-Doc (0.363)</th><th>T7 Distractor (0.351)</th><th>Empirical Trade-Off</th></tr>
-                      </thead>
-                      <tbody>
-                        {''.join(sweep_html_rows)}
-                      </tbody>
-                    </table>
-                    <div class="card" style="margin-top:16px;">
-                      <h2>Key Empirical Takeaway for Round 2</h2>
-                      <ul>
-                        <li><strong>Why 0.40 Wins in Round 1:</strong> Maximizes pass rate (<code>7/8</code>) by keeping semantic paraphrase T3 while blocking near-topic distractor T7.</li>
-                        <li><strong>Why T6 Failed &amp; Next Fix:</strong> Top-3 already retrieved both <code>hardware_notes.txt</code> (#2) and <code>architecture.md</code> (#3); adding local LLM synthesis in Round 2 resolves T6 directly.</li>
-                      </ul>
-                    </div>
-                    """,
-                    "Threshold sensitivity sweep justifies 0.40 and pinpoints the exact Round 2 synthesis fix.",
-                    p,
+                (
+                    0.30,
+                    lambda p: render_frame(
+                        5,
+                        86.0,
+                        "Evaluation Suite (Part 2): Distractor T7 & Resilience T8",
+                        "Verifying near-topic abstention, store-failure resilience, blank validation, and action gate",
+                        f"""
+                        <div class="grid-main-side">
+                          <div class="terminal">
+                            <div class="term-bar"><div class="term-dots"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span></div><span>CLI Evaluation — T7, T8 &amp; Summary</span></div>
+                            <pre class="term-body compact">{colorize_terminal(t_blocks['T7'] + '\n\n' + t_blocks['T8'] + '\n\n' + eval_sum)}</pre>
+                          </div>
+                          <div class="side-stack">
+                            <div class="metric-box" style="border-color:#22c55e;">
+                              <div class="lbl">T7 Distractor</div>
+                              <div class="val" style="color:#4ade80;">PASS &bull; 0.351</div>
+                              <div class="sub">GPU question rejected below 0.40</div>
+                            </div>
+                            <div class="metric-box" style="border-color:#22c55e;">
+                              <div class="lbl">T8 Resilience</div>
+                              <div class="val" style="color:#4ade80;">PASS &bull; 7 / 8 Total</div>
+                              <div class="sub">Store error caught; blank input &amp; action gate verified</div>
+                            </div>
+                          </div>
+                        </div>
+                        """,
+                        p,
+                    ),
+                ),
+                (
+                    0.34,
+                    lambda p: render_frame(
+                        5,
+                        91.0,
+                        "Threshold Sensitivity Sweep: Why 0.40 Is Optimal",
+                        "Observed cosine similarity across T1–T7 vs. tested thresholds 0.30, 0.40, and 0.50",
+                        f"""
+                        <div class="grid-main-side">
+                          <div class="card" style="padding:10px;">
+                            {chart_svg}
+                          </div>
+                          <div class="side-stack">
+                            <div class="metric-box" style="border-color:#f59e0b;">
+                              <div class="lbl">Threshold 0.30 (6/8)</div>
+                              <div class="sub">Too permissive: GPU distractor <strong>T7 (0.351)</strong> triggers a false positive.</div>
+                            </div>
+                            <div class="metric-box" style="border-color:#38bdf8; background:rgba(12,74,110,0.28);">
+                              <div class="lbl">Threshold 0.40 (7/8) &bull; Active</div>
+                              <div class="sub">Best balance: accepts paraphrase <strong>T3 (0.454)</strong> while blocking T5 &amp; T7.</div>
+                            </div>
+                            <div class="metric-box" style="border-color:#a855f7;">
+                              <div class="lbl">Threshold 0.50 (6/8)</div>
+                              <div class="sub">Too strict: drops valid paraphrase <strong>T3 (0.454)</strong>.</div>
+                            </div>
+                          </div>
+                        </div>
+                        """,
+                        p,
+                    ),
                 ),
             ],
         },
         {
             "idx": 6,
-            "tag": "Round 2 Roadmap & Public Artifacts",
-            "title": "Next Steps for Round 2 & Verifiable Repository Links",
-            "caption": "All code, sample corpus, evaluation JSON, team log, and submission PDF are public on GitHub.",
             "narration": (
-                "For Round 2, I will connect a local Ollama LLM to synthesize across Top 3 chunks and solve T6, "
-                "add hybrid BM25 retrieval via Kotaemon, expand to 15 benchmark questions, and expose a FastAPI interface. "
-                "All code, logs, and the PDF are public on GitHub at serhatvs slash JARVIS RAG. Thank you."
+                "In Round 2, we will add a local Ollama LLM to synthesize across Top 3 chunks and fix T6, "
+                "add hybrid BM25 retrieval, expand to the 15-question benchmark, and add the visual UI and FastAPI endpoint for JARVIS. "
+                "All code, logs, and results are public on GitHub."
             ),
             "frames": [
-                lambda p: render_frame(
-                    6,
-                    "Round 2 Roadmap & Public Artifacts",
-                    "Next Steps for Round 2 & Verifiable Repository Links",
-                    """
-                    <div class="grid-2">
-                      <div class="card">
-                        <h2>Round 2 Build Targets</h2>
-                        <ul>
-                          <li><strong>Local LLM Synthesis (Ollama):</strong> Grounded answers across Top-3 passages with inline citations (fixes T6).</li>
-                          <li><strong>Hybrid Retrieval &amp; Reranking:</strong> Dense + BM25 via <code>Cinnamon/kotaemon</code> modules.</li>
-                          <li><strong>15-Question Benchmark:</strong> &ge;80% Top-3 relevance, &ge;8/10 grounded quality, 5/5 safe refusals.</li>
-                          <li><strong>JARVIS Interface:</strong> Structured JSON FastAPI endpoint with read-only human approval metadata.</li>
-                        </ul>
-                      </div>
-                      <div class="card">
-                        <h2>Public Round 1 Evidence</h2>
-                        <ul>
-                          <li><strong>Repository:</strong> <code>github.com/serhatvs/JARVIS-RAG</code></li>
-                          <li><strong>Prototype:</strong> <code>rag_prototype.py</code> (Top-3 + 8 tests)</li>
-                          <li><strong>Team Log:</strong> <code>round1/TEAM_LOG.md</code></li>
-                          <li><strong>Eval Data:</strong> <code>round1/eval_results.json</code> &amp; <code>round1/EVALUATION_RESULTS.md</code></li>
-                          <li><strong>Submission PDF:</strong> <code>round1/SGN210_Round1_JARVIS_Knowledge_Engine.pdf</code></li>
-                        </ul>
-                      </div>
-                    </div>
-                    """,
-                    "Round 2 roadmap and public GitHub deliverables — Serhat Yavuz (2411011053).",
-                    p,
-                )
+                (
+                    0.55,
+                    lambda p: render_frame(
+                        6,
+                        96.0,
+                        "Round 2 Roadmap: Synthesis, Hybrid Search & UI Integration",
+                        "Closing the Round 1 gaps while preserving local, free, and verifiable execution",
+                        """
+                        <div class="grid-2">
+                          <div class="card info-card">
+                            <h2><span class="pill pill-blue">1</span> Local Ollama Synthesis (Fixes T6)</h2>
+                            <ul><li>Pass all Top-3 retrieved passages into a local free LLM with strict inline citation prompts to answer multi-document queries accurately.</li></ul>
+                          </div>
+                          <div class="card info-card">
+                            <h2><span class="pill pill-blue">2</span> Hybrid BM25 + Dense Retrieval</h2>
+                            <ul><li>Combine lexical keyword matching and vector similarity with reranking using the <code>Cinnamon/kotaemon</code> baseline modules.</li></ul>
+                          </div>
+                          <div class="card info-card">
+                            <h2><span class="pill pill-blue">3</span> Full 15-Question Benchmark</h2>
+                            <ul><li>Expand from 8 Round 1 tests to 10 answerable + 5 unanswerable questions targeting &ge;80% Top-3 relevance and 5/5 safe refusals.</li></ul>
+                          </div>
+                          <div class="card warn-card">
+                            <h2><span class="pill pill-amber">4</span> Visual UI &amp; FastAPI Endpoint</h2>
+                            <ul><li>Add the graphical user interface and structured JSON API (<code>status</code>, <code>citations</code>, <code>approval_required</code>) for JARVIS integration.</li></ul>
+                          </div>
+                        </div>
+                        """,
+                        p,
+                    ),
+                ),
+                (
+                    0.45,
+                    lambda p: render_frame(
+                        6,
+                        100.0,
+                        "Round 2 Roadmap & Public Repository Artifacts",
+                        "All Round 1 code, evaluation data, logs, and documentation are publicly verifiable",
+                        """
+                        <div class="grid-2">
+                          <div class="card info-card">
+                            <h2><span class="pill pill-blue">Round 2</span> Next Engineering Milestones</h2>
+                            <ul>
+                              <li><strong>Local Ollama LLM:</strong> Synthesize Top-3 chunks with citations (fixes T6).</li>
+                              <li><strong>Hybrid + Reranking:</strong> Dense + BM25 via Kotaemon baseline.</li>
+                              <li><strong>15-Question Eval:</strong> &ge;80% Top-3 relevance, &ge;8/10 grounded, 5/5 refusal.</li>
+                              <li><strong>UI &amp; FastAPI API:</strong> Visual frontend + JARVIS integration endpoint.</li>
+                            </ul>
+                          </div>
+                          <div class="card ok-card">
+                            <h2><span class="pill pill-green">Public</span> github.com/serhatvs/JARVIS-RAG</h2>
+                            <ul>
+                              <li><strong>Prototype:</strong> <code>rag_prototype.py</code> (CLI + 8 tests)</li>
+                              <li><strong>Corpus:</strong> <code>sample_docs/</code> (6 files, 23 chunks)</li>
+                              <li><strong>Eval Data:</strong> <code>round1/eval_results.json</code> &amp; <code>EVALUATION_RESULTS.md</code></li>
+                              <li><strong>Team Log &amp; PDF:</strong> <code>round1/TEAM_LOG.md</code> &amp; submission PDF</li>
+                            </ul>
+                          </div>
+                        </div>
+                        """,
+                        p,
+                    ),
+                ),
             ],
         },
     ]
@@ -737,44 +1163,52 @@ def build_scenes(work_dir: Path) -> list[dict]:
 
 
 def main() -> None:
-    with tempfile.TemporaryDirectory(prefix="jarvis_vid_") as tmp_str:
+    with tempfile.TemporaryDirectory(prefix="jarvis_vid2_") as tmp_str:
         work_dir = Path(tmp_str)
-        scenes = build_scenes(work_dir)
+        scenes = build_scenes()
 
-        # Try +0% natural pace first; if total duration > 178s, use +8%
         chosen_rate = "+0%"
         audio_durations: list[float] = []
         for rate_try in ("+0%", "+8%"):
-            audio_durations = []
-            for s in scenes:
-                audio_path = work_dir / f"scene_{s['idx']}.mp3"
-                dur = synthesize_audio(s["narration"], audio_path, rate=rate_try)
-                audio_durations.append(dur)
+            audio_durations = synthesize_all_audio(scenes, work_dir, rate=rate_try)
             total_est = sum(d + 0.55 for d in audio_durations)
             print(f"Edge TTS ({NEURAL_VOICE}) rate={rate_try}: speech={sum(audio_durations):.2f}s, padded={total_est:.2f}s")
             chosen_rate = rate_try
             if total_est <= 178.0:
                 break
 
-        scene_mp4s: list[Path] = []
+        # Prepare all PNG render tasks and execute in parallel
+        render_jobs: list[tuple[callable, Path]] = []
+        scene_plan: list[tuple[dict, float, list[tuple[Path, float]]]] = []
+
         for s, speech_dur in zip(scenes, audio_durations):
             scene_dur = speech_dur + 0.55
-            frame_builders = s["frames"]
             frames_with_dur: list[tuple[Path, float]] = []
-            if len(frame_builders) == 1:
+            frame_defs = s["frames"]
+            if len(frame_defs) == 1:
                 png = work_dir / f"scene_{s['idx']}_f0.png"
-                frame_builders[0](png)
+                render_jobs.append((frame_defs[0][1], png))
                 frames_with_dur.append((png, scene_dur))
             else:
-                first_dur = max(3.5, round(scene_dur * 0.38, 2))
-                second_dur = max(3.0, round(scene_dur - first_dur, 2))
-                png0 = work_dir / f"scene_{s['idx']}_f0.png"
-                png1 = work_dir / f"scene_{s['idx']}_f1.png"
-                frame_builders[0](png0)
-                frame_builders[1](png1)
-                frames_with_dur.append((png0, first_dur))
-                frames_with_dur.append((png1, second_dur))
+                allocated = 0.0
+                for f_idx, (frac, builder) in enumerate(frame_defs):
+                    png = work_dir / f"scene_{s['idx']}_f{f_idx}.png"
+                    render_jobs.append((builder, png))
+                    if f_idx < len(frame_defs) - 1:
+                        dur = round(scene_dur * frac, 2)
+                        allocated += dur
+                    else:
+                        dur = round(max(1.5, scene_dur - allocated), 2)
+                    frames_with_dur.append((png, dur))
+            scene_plan.append((s, scene_dur, frames_with_dur))
 
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            futures = [pool.submit(fn, out_p) for fn, out_p in render_jobs]
+            for fut in futures:
+                fut.result()
+
+        scene_mp4s: list[Path] = []
+        for s, scene_dur, frames_with_dur in scene_plan:
             audio_path = work_dir / f"scene_{s['idx']}.mp3"
             scene_mp4 = work_dir / f"scene_{s['idx']}.mp4"
             encode_scene(frames_with_dur, audio_path, scene_dur, scene_mp4)

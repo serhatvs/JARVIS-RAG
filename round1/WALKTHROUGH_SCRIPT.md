@@ -1,45 +1,26 @@
-# 3-Minute Walkthrough Recording Script — JARVIS Knowledge Engine (Round 1)
+# 3-Minute Walkthrough Script — JARVIS Knowledge Engine (Round 1)
 
-**Target length:** 2:45 – 3:00  
-**Format:** Screen recording (terminal + repository browser/PDF) with voiceover, uploaded as an unlisted video (YouTube or Google Drive with "Anyone with the link can view").
-
----
-
-## Segment 1 (0:00 – 0:45) — Problem, Architecture, and Repo Baseline
-- **On screen:** Show the GitHub repository (`https://github.com/serhatvs/JARVIS-RAG`) and `README.md`, briefly pointing out `Cinnamon/kotaemon` as the open-source baseline and your Round 1 files (`rag_prototype.py`, `sample_docs/`, `round1/`).
-- **What to say:**
-  > "Hi, I'm Serhat Yavuz (2411011053), and this is Round 1 of JARVIS Knowledge Engine, my solo-approved Computer Engineering RAG project. Pure LLMs cannot reliably answer questions over external project documents without hallucinating or losing source citations. To address this, I'm building a five-stage RAG pipeline on top of the open-source Kotaemon baseline. For Round 1, I implemented a local, free, CPU-only extractive baseline using `all-MiniLM-L6-v2`, ChromaDB cosine indexing, Top-3 retrieval, a cosine similarity abstention gate, and a read-only simulated action check."
-
-## Segment 2 (0:45 – 1:45) — Live Prototype Running on Real Examples
-- **On screen:** Terminal inside the repo root (`JARVIS-RAG`). Run these two commands live:
-  ```powershell
-  .\.venv\Scripts\python.exe rag_prototype.py --question "Which local database does the application use?" --top-k 3
-  .\.venv\Scripts\python.exe rag_prototype.py --question "What is the application's monthly operating cost?" --top-k 3
-  ```
-- **What to say:**
-  > "Here I query the 23-chunk local index over 6 synthetic and public-reference documents. On the database question, the prototype returns SQLite and FastAPI with a 0.746 similarity score, the exact chunk citation `architecture.md::chunk-001`, and the Top-3 ranked candidates. On an unanswerable question like monthly operating cost, similarity drops to 0.288—below the 0.40 threshold—so the system safely abstains instead of inventing an answer."
-
-## Segment 3 (1:45 – 2:40) — Running the 8-Case Evaluation Suite (Including Refusal & Failure)
-- **On screen:** Run the full evaluation suite live:
-  ```powershell
-  .\.venv\Scripts\python.exe rag_prototype.py --run-tests --top-k 3 --threshold 0.40
-  ```
-- **What to say:**
-  > "Now I run the 8-case test suite. T1 through T4 verify direct, schedule, paraphrase, and Linux documentation retrieval. T5 and T7 verify safe abstention on out-of-corpus and near-topic distractor queries. Notice T6: a multi-document question asking for both the backend framework and hardware voltage. Top-3 retrieval surfaced both `hardware_notes.txt` and `architecture.md`, but because Round 1 is single-chunk extractive, T6 honestly fails synthesis—scoring 7 out of 8. Finally, T8 verifies graceful `STORE_ERROR` handling, blank-input validation, and the simulated human-approval safety gate."
-
-## Segment 4 (2:40 – 3:00) — Round 2 Next Steps
-- **On screen:** Briefly show `round1/EVALUATION_RESULTS.md` or the Round 2 section of the PDF.
-- **What to say:**
-  > "For Round 2, I will connect a local Ollama LLM to synthesize across Top-3 chunks to fix T6, add hybrid retrieval, expand to the full 15-question benchmark, and integrate with the JARVIS interface. Thank you."
+**Recorded Video (`2m45s`, `1280×720` MP4):** [Release Page](https://github.com/serhatvs/JARVIS-RAG/releases/tag/round1-walkthrough) | [Direct MP4](https://github.com/serhatvs/JARVIS-RAG/releases/download/round1-walkthrough/JARVIS_RAG_Round1_Walkthrough.mp4)
 
 ---
 
-## After Recording: Embed Your Video Link Into the PDF
-Once uploaded, run this command to regenerate the PDF with your real unlisted URL and push to GitHub:
+## Scene 1 — Problem Framing & Grounded Retrieval Goal
+> "This is the Round 1 walkthrough for the JARVIS Knowledge Engine, a RAG subsystem for the SGN210 term project. Standalone language models cannot read local project files, go out of date, and often guess without sources. Our goal is to retrieve grounded passages with exact chunk citations and refuse when evidence is missing."
 
-```powershell
-.\.venv\Scripts\python.exe round1/build_pdf.py --video-url "https://YOUR_UNLISTED_VIDEO_LINK"
-git add round1/SGN210_Round1_JARVIS_Knowledge_Engine.pdf
-git commit -m "docs(round1): add 3-minute walkthrough video link to submission PDF"
-git push origin main
-```
+## Scene 2 — Architecture & Why Round 1 Is CLI-Only (No UI Yet)
+> "For Round 1, there is no graphical UI or in-app view yet. We kept Round 1 as a command-line prototype in `rag_prototype.py` to verify retrieval, citations, and refusal logic first. The repo retains `Cinnamon/kotaemon` as a reference baseline for building the visual UI and JARVIS integration in Round 2. Everything runs locally on CPU with zero paid APIs: 6 documents split into 23 chunks, embedded with `all-MiniLM-L6-v2`, indexed in ChromaDB, and gated at 0.40."
+
+## Scene 3 — Live CLI Demo #1: Grounded Factual Lookup
+> "Here is the CLI running live: *Which local database does the application use?* It indexes 23 chunks and returns SQLite and FastAPI from `architecture.md` chunk 1 at cosine similarity 0.746, alongside the Top 3 ranked candidates."
+
+## Scene 4 — Live CLI Demo #2: Safe Refusal & Human-Approval Gate
+> "Next, two safety checks in the terminal. When asked for monthly operating cost, absent from the docs, similarity is only 0.288, so it returns `ABSTAIN`. When given an action request like *Restart the FastAPI backend service*, the Safety Gate flags it as simulated only behind human approval, executing nothing."
+
+## Scene 5 — Evaluation Suite (Part 1: T1–T4)
+> "Running the 8-case suite at threshold 0.40: T1 verifies direct lookup, T2 checks schedule dates, T3 checks the paraphrase *Is the device energy efficient* at 0.454, and T4 retrieves `systemctl status` from public Linux notes at 0.791. All four pass."
+
+## Scene 6 — Evaluation Suite (Part 2: Honest T6 Failure, T7–T8, & Threshold Sweep)
+> "In the second half, out-of-corpus T5 and GPU distractor T7 abstain correctly. T6 asks a multi-document question spanning FastAPI and 3.3 volts. Top 3 found both files, but single-chunk extraction cannot merge them, so T6 honestly fails, giving 7 out of 8. T8 verifies store error recovery, blank validation, and the action gate. Our threshold sweep confirms 0.40 beats 0.30, which fails T7, and 0.50, which drops T3."
+
+## Scene 7 — Round 2 Roadmap
+> "In Round 2, we will add a local Ollama LLM to synthesize across Top 3 chunks and fix T6, add hybrid BM25 retrieval, expand to the 15-question benchmark, and add the visual UI and FastAPI endpoint for JARVIS. All code, logs, and results are public on GitHub."

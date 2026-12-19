@@ -115,7 +115,7 @@ def build_html(video_url: str | None) -> str:
         release_url = f"{REPO_URL}/releases/tag/round1-walkthrough"
         video_block = f"""
         <div class="callout-info">
-          <strong>3-Minute Walkthrough Video (Public, No Access Request Required — 2m51s, 1280&times;720 MP4):</strong><br>
+          <strong>3-Minute Walkthrough Video (Public, No Access Request Required — 2m45s, 1280&times;720 MP4):</strong><br>
           <strong>Direct MP4 Download / Stream:</strong> <a href="{html.escape(video_url)}">{html.escape(video_url)}</a><br>
           <strong>GitHub Release Page:</strong> <a href="{html.escape(release_url)}">{html.escape(release_url)}</a>
         </div>
@@ -563,7 +563,7 @@ python rag_prototype.py --run-tests --top-k 3 --threshold 0.40 --eval-json round
     <tr><td>Pre-2026-12-05</td><td>Submitted SGN210 proposal; received instructor &ldquo;go&rdquo; and solo execution approval.</td><td>Proposal PDF (approved)</td></tr>
     <tr><td>2026-12-05</td><td>Cloned <code>Cinnamon/kotaemon</code> baseline; built initial <code>rag_prototype.py</code>, <code>requirements.txt</code>, and 3 sample docs with AI assistance; verified 5/5 baseline run.</td><td>Commit <a href="{REPO_URL}/commit/b5e41e6b"><code>b5e41e6b</code></a></td></tr>
     <tr><td>2026-12-19</td><td>Audited repo; committed baseline; expanded corpus to 6 files (23 chunks); added Top-3 retrieval, path sanitization, safety gate, and 8-case eval suite + sweeps.</td><td>Commit <a href="{REPO_URL}/commit/78856b31"><code>78856b31</code></a>, <code>eval_results.json</code></td></tr>
-    <tr><td>2026-12-19</td><td>Captured 3 verbatim screenshots; built 2m51s walkthrough MP4 (<code>build_walkthrough_video.py</code>, Edge Neural TTS) &amp; published GitHub Release; finalized README, team log, and PDF.</td><td><code>round1/TEAM_LOG.md</code>, Release <code>round1-walkthrough</code></td></tr>
+    <tr><td>2026-12-19</td><td>Captured 3 verbatim screenshots; built redesigned 2m45s CLI walkthrough MP4 (<code>build_walkthrough_video.py</code>, Edge Neural TTS) &amp; published GitHub Release; finalized README, log, and PDF.</td><td><code>round1/TEAM_LOG.md</code>, Release <code>round1-walkthrough</code></td></tr>
   </tbody>
 </table>
 
@@ -593,9 +593,9 @@ python rag_prototype.py --run-tests --top-k 3 --threshold 0.40 --eval-json round
     <tr>
       <td><strong>Antigravity Coding Assistant + Edge Neural TTS</strong><br>(2026-12-19)</td>
       <td>Rubric gap audit, test expansion, docs, PDF &amp; walkthrough video assembly</td>
-      <td>Audited repo vs. rubric; expanded corpus &amp; tests; automated verbatim screenshots, HTML-to-PDF rendering, and 2m51s MP4 assembly (<code>build_walkthrough_video.py</code>, <code>en-US-AndrewNeural</code>, <code>ffmpeg</code>).</td>
+      <td>Audited repo vs. rubric; expanded corpus &amp; tests; automated verbatim screenshots, HTML-to-PDF rendering, and 2m45s MP4 assembly (<code>build_walkthrough_video.py</code>, <code>en-US-AndrewNeural</code>, <code>ffmpeg</code>).</td>
       <td>Verified all URLs (HTTP 200), inspected real JSON outputs (7/8 pass, T6 fail), checked PNGs, video frames/audio, and every PDF page.</td>
-      <td>Chose to retain <code>Cinnamon/kotaemon</code> baseline; replaced robotic SAPI TTS with natural neural voice (171.7s); added PDF structure note.</td>
+      <td>Rewrote narration to drop student ID/wrong major, explicitly disclose CLI-only/no-UI-yet scope, and redesigned charts/animations (165.8s).</td>
       <td>Approved commit <code>78856b31</code>, public GitHub Release video, and final PDF.</td>
     </tr>
   </tbody>
