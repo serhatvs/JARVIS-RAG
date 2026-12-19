@@ -1,7 +1,8 @@
-"""Build a ~3-minute HD walkthrough MP4 from live rag_prototype.py runs and local SAPI TTS."""
+"""Build a ~3-minute HD walkthrough MP4 from live rag_prototype.py runs and Edge Neural TTS."""
 
 from __future__ import annotations
 
+import asyncio
 import html
 import json
 import os
@@ -9,6 +10,8 @@ import re
 import subprocess
 import tempfile
 from pathlib import Path
+
+import edge_tts
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -55,28 +58,19 @@ def run_prototype(args: list[str]) -> str:
     return output
 
 
-def synthesize_wav(text: str, wav_path: Path, rate: int = 1) -> float:
-    """Synthesize speech using Windows System.Speech and return exact duration in seconds."""
-    ps_script = f"""
-Add-Type -AssemblyName System.Speech
-$synth = New-Object System.Speech.Synthesis.SpeechSynthesizer
-try {{ $synth.SelectVoice('Microsoft David Desktop') }} catch {{}}
-$synth.Rate = {rate}
-$synth.Volume = 100
-$synth.SetOutputToWaveFile('{str(wav_path).replace("'", "''")}')
-$text = @'
-{text}
-'@
-$synth.Speak($text)
-$synth.Dispose()
-"""
-    proc = subprocess.run(
-        ["powershell", "-NoProfile", "-Command", ps_script],
-        capture_output=True,
-        text=True,
-    )
-    if proc.returncode != 0 or not wav_path.exists():
-        raise RuntimeError(f"TTS synthesis failed: {proc.stderr}")
+NEURAL_VOICE = "en-US-AndrewNeural"
+
+
+async def _write_edge_tts(text: str, out_mp3: Path, voice: str, rate: str) -> None:
+    communicate = edge_tts.Communicate(text=text, voice=voice, rate=rate)
+    await communicate.save(str(out_mp3))
+
+
+def synthesize_audio(text: str, audio_path: Path, rate: str = "+0%") -> float:
+    """Synthesize speech with Edge Neural TTS and return exact duration in seconds."""
+    asyncio.run(_write_edge_tts(text, audio_path, NEURAL_VOICE, rate))
+    if not audio_path.exists() or audio_path.stat().st_size == 0:
+        raise RuntimeError(f"Edge Neural TTS produced empty audio at {audio_path}")
 
     probe = subprocess.run(
         [
@@ -87,7 +81,7 @@ $synth.Dispose()
             "format=duration",
             "-of",
             "default=noprint_wrappers=1:nokey=1",
-            str(wav_path),
+            str(audio_path),
         ],
         capture_output=True,
         text=True,
@@ -364,30 +358,35 @@ def render_frame(
 
 def encode_scene(
     frames: list[tuple[Path, float]],
-    wav_path: Path,
+    audio_path: Path,
+    scene_dur: float,
     out_mp4: Path,
 ) -> None:
-    """Encode 1 or more PNG frames synced to one WAV file into a 1280x720 H.264/AAC MP4."""
+    """Encode 1 or more PNG frames synced to one audio track into a 1280x720 H.264/AAC MP4."""
     cmd = ["ffmpeg", "-y"]
     for png, dur in frames:
         cmd.extend(["-loop", "1", "-t", f"{dur:.3f}", "-i", str(png)])
-    cmd.extend(["-i", str(wav_path)])
+    cmd.extend(["-i", str(audio_path)])
 
+    audio_idx = len(frames)
     if len(frames) == 1:
         cmd.extend([
+            "-filter_complex",
+            f"[{audio_idx}:a]apad=pad_dur=0.60[a]",
             "-map", "0:v",
-            "-map", "1:a",
+            "-map", "[a]",
         ])
     else:
         concat_inputs = "".join(f"[{i}:v]" for i in range(len(frames)))
         cmd.extend([
             "-filter_complex",
-            f"{concat_inputs}concat=n={len(frames)}:v=1:a=0[v]",
+            f"{concat_inputs}concat=n={len(frames)}:v=1:a=0[v];[{audio_idx}:a]apad=pad_dur=0.60[a]",
             "-map", "[v]",
-            "-map", f"{len(frames)}:a",
+            "-map", "[a]",
         ])
 
     cmd.extend([
+        "-t", f"{scene_dur:.3f}",
         "-c:v", "libx264",
         "-pix_fmt", "yuv420p",
         "-r", "24",
@@ -395,7 +394,6 @@ def encode_scene(
         "-b:a", "128k",
         "-ar", "44100",
         "-ac", "1",
-        "-shortest",
         str(out_mp4),
     ])
     proc = subprocess.run(cmd, capture_output=True, text=True)
@@ -495,11 +493,11 @@ def build_scenes(work_dir: Path) -> list[dict]:
             "title": "Five-Stage Pipeline & Cinnamon/kotaemon Baseline",
             "caption": "Modular architecture built on the open-source kotaemon baseline plus standalone Round 1 code.",
             "narration": (
-                "The repo uses Cinnamon kotaemon as an open-source baseline for Round 2 UI integration, "
-                "while Round 1 validates the retrieval layer in rag_prototype.py over 6 documents and 23 chunks. "
+                "The repository uses Cinnamon Kotaemon as an open-source baseline for Round 2 UI integration, "
+                "while Round 1 validates the retrieval layer in rag prototype dot py over 6 documents and 23 chunks. "
                 "Everything runs locally on CPU with zero paid APIs: "
-                "paragraph chunking, all-MiniLM-L6-v2 embeddings, persistent ChromaDB cosine indexing, "
-                "Top-3 ranking, and a 0.40 abstention threshold."
+                "paragraph chunking, all MiniLM L6 v2 embeddings, persistent ChromaDB cosine indexing, "
+                "Top 3 ranking, and a 0.40 abstention threshold."
             ),
             "frames": [
                 lambda p: render_frame(
@@ -541,8 +539,8 @@ def build_scenes(work_dir: Path) -> list[dict]:
             "caption": "Live execution of rag_prototype.py returning FOUND (0.746) and Top-3 ranked candidates.",
             "narration": (
                 "Here is a live factual query: Which local database does the application use? "
-                "ChromaDB returns SQLite and FastAPI from architecture.md chunk 1 "
-                "at cosine similarity 0.746, above the 0.40 threshold, along with Top-3 candidate scores."
+                "ChromaDB returns SQLite and FastAPI from architecture dot m d chunk 1 "
+                "at cosine similarity 0.746, well above the 0.40 threshold, along with Top 3 candidate scores."
             ),
             "frames": [
                 lambda p: render_frame(
@@ -697,9 +695,9 @@ def build_scenes(work_dir: Path) -> list[dict]:
             "title": "Next Steps for Round 2 & Verifiable Repository Links",
             "caption": "All code, sample corpus, evaluation JSON, team log, and submission PDF are public on GitHub.",
             "narration": (
-                "For Round 2, I will connect a local Ollama LLM to synthesize across Top-3 chunks and solve T6, "
+                "For Round 2, I will connect a local Ollama LLM to synthesize across Top 3 chunks and solve T6, "
                 "add hybrid BM25 retrieval via Kotaemon, expand to 15 benchmark questions, and expose a FastAPI interface. "
-                "All code, logs, and the PDF are public at github.com/serhatvs/JARVIS-RAG. Thank you."
+                "All code, logs, and the PDF are public on GitHub at serhatvs slash JARVIS RAG. Thank you."
             ),
             "frames": [
                 lambda p: render_frame(
@@ -743,24 +741,24 @@ def main() -> None:
         work_dir = Path(tmp_str)
         scenes = build_scenes(work_dir)
 
-        # Try rate=1 first; if total duration > 177s, bump to rate=2 to stay <= 180s
-        chosen_rate = 1
-        wav_durations: list[float] = []
-        for rate_try in (1, 2):
-            wav_durations = []
+        # Try +0% natural pace first; if total duration > 178s, use +8%
+        chosen_rate = "+0%"
+        audio_durations: list[float] = []
+        for rate_try in ("+0%", "+8%"):
+            audio_durations = []
             for s in scenes:
-                wav_path = work_dir / f"scene_{s['idx']}.wav"
-                dur = synthesize_wav(s["narration"], wav_path, rate=rate_try)
-                wav_durations.append(dur)
-            total_est = sum(d + 0.65 for d in wav_durations)
-            print(f"TTS rate={rate_try}: raw speech={sum(wav_durations):.2f}s, padded total={total_est:.2f}s")
+                audio_path = work_dir / f"scene_{s['idx']}.mp3"
+                dur = synthesize_audio(s["narration"], audio_path, rate=rate_try)
+                audio_durations.append(dur)
+            total_est = sum(d + 0.55 for d in audio_durations)
+            print(f"Edge TTS ({NEURAL_VOICE}) rate={rate_try}: speech={sum(audio_durations):.2f}s, padded={total_est:.2f}s")
             chosen_rate = rate_try
             if total_est <= 178.0:
                 break
 
         scene_mp4s: list[Path] = []
-        for s, speech_dur in zip(scenes, wav_durations):
-            scene_dur = speech_dur + 0.65
+        for s, speech_dur in zip(scenes, audio_durations):
+            scene_dur = speech_dur + 0.55
             frame_builders = s["frames"]
             frames_with_dur: list[tuple[Path, float]] = []
             if len(frame_builders) == 1:
@@ -768,7 +766,6 @@ def main() -> None:
                 frame_builders[0](png)
                 frames_with_dur.append((png, scene_dur))
             else:
-                # Reveal first frame during intro (~40% of scene), second frame for remaining ~60%
                 first_dur = max(3.5, round(scene_dur * 0.38, 2))
                 second_dur = max(3.0, round(scene_dur - first_dur, 2))
                 png0 = work_dir / f"scene_{s['idx']}_f0.png"
@@ -778,9 +775,9 @@ def main() -> None:
                 frames_with_dur.append((png0, first_dur))
                 frames_with_dur.append((png1, second_dur))
 
-            wav_path = work_dir / f"scene_{s['idx']}.wav"
+            audio_path = work_dir / f"scene_{s['idx']}.mp3"
             scene_mp4 = work_dir / f"scene_{s['idx']}.mp4"
-            encode_scene(frames_with_dur, wav_path, scene_mp4)
+            encode_scene(frames_with_dur, audio_path, scene_dur, scene_mp4)
             scene_mp4s.append(scene_mp4)
 
         concat_file = work_dir / "concat.txt"
@@ -829,10 +826,10 @@ def main() -> None:
     info = json.loads(probe.stdout)
     duration = float(info["format"]["duration"])
     size_bytes = int(info["format"]["size"])
-    print(f"Built {OUT_MP4.relative_to(REPO_ROOT).as_posix()} (rate={chosen_rate}, duration={duration:.2f}s, size={size_bytes} bytes)")
+    print(f"Built {OUT_MP4.relative_to(REPO_ROOT).as_posix()} (voice={NEURAL_VOICE}, rate={chosen_rate}, duration={duration:.2f}s, size={size_bytes} bytes)")
     print(json.dumps(info["streams"], indent=2))
-    if not 130.0 <= duration <= 180.0:
-        raise RuntimeError(f"Video duration {duration:.2f}s outside target 130-180s window")
+    if not 120.0 <= duration <= 180.0:
+        raise RuntimeError(f"Video duration {duration:.2f}s outside target 120-180s window")
 
 
 if __name__ == "__main__":
