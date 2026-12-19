@@ -1,1 +1,3 @@
 The device consumes little power during idle and active modes and runs on a 3.3V regulated supply.
+
+For local RAG development, Round 1 embedding and ChromaDB indexing run exclusively on a standard CPU using the lightweight all-MiniLM-L6-v2 model, requiring no paid GPU instances or external API keys.
