@@ -1,0 +1,1 @@
+The device consumes little power during idle and active modes and runs on a 3.3V regulated supply.
