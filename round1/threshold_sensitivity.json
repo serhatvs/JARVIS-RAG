@@ -1,0 +1,143 @@
+[
+  {
+    "threshold": 0.3,
+    "passed": 6,
+    "total": 8,
+    "outcomes": {
+      "T1": {
+        "status": "FOUND",
+        "score": 0.745525,
+        "passed": true
+      },
+      "T2": {
+        "status": "FOUND",
+        "score": 0.782886,
+        "passed": true
+      },
+      "T3": {
+        "status": "FOUND",
+        "score": 0.454175,
+        "passed": true
+      },
+      "T4": {
+        "status": "FOUND",
+        "score": 0.790573,
+        "passed": true
+      },
+      "T5": {
+        "status": "ABSTAIN",
+        "score": 0.288437,
+        "passed": true
+      },
+      "T6": {
+        "status": "FOUND",
+        "score": 0.363234,
+        "passed": false
+      },
+      "T7": {
+        "status": "FOUND",
+        "score": 0.351308,
+        "passed": false
+      },
+      "T8": {
+        "status": "STORE_ERROR",
+        "score": null,
+        "passed": true
+      }
+    }
+  },
+  {
+    "threshold": 0.4,
+    "passed": 7,
+    "total": 8,
+    "outcomes": {
+      "T1": {
+        "status": "FOUND",
+        "score": 0.745525,
+        "passed": true
+      },
+      "T2": {
+        "status": "FOUND",
+        "score": 0.782886,
+        "passed": true
+      },
+      "T3": {
+        "status": "FOUND",
+        "score": 0.454175,
+        "passed": true
+      },
+      "T4": {
+        "status": "FOUND",
+        "score": 0.790573,
+        "passed": true
+      },
+      "T5": {
+        "status": "ABSTAIN",
+        "score": 0.288437,
+        "passed": true
+      },
+      "T6": {
+        "status": "ABSTAIN",
+        "score": 0.363234,
+        "passed": false
+      },
+      "T7": {
+        "status": "ABSTAIN",
+        "score": 0.351308,
+        "passed": true
+      },
+      "T8": {
+        "status": "STORE_ERROR",
+        "score": null,
+        "passed": true
+      }
+    }
+  },
+  {
+    "threshold": 0.5,
+    "passed": 6,
+    "total": 8,
+    "outcomes": {
+      "T1": {
+        "status": "FOUND",
+        "score": 0.745525,
+        "passed": true
+      },
+      "T2": {
+        "status": "FOUND",
+        "score": 0.782886,
+        "passed": true
+      },
+      "T3": {
+        "status": "ABSTAIN",
+        "score": 0.454175,
+        "passed": false
+      },
+      "T4": {
+        "status": "FOUND",
+        "score": 0.790573,
+        "passed": true
+      },
+      "T5": {
+        "status": "ABSTAIN",
+        "score": 0.288437,
+        "passed": true
+      },
+      "T6": {
+        "status": "ABSTAIN",
+        "score": 0.363234,
+        "passed": false
+      },
+      "T7": {
+        "status": "ABSTAIN",
+        "score": 0.351308,
+        "passed": true
+      },
+      "T8": {
+        "status": "STORE_ERROR",
+        "score": null,
+        "passed": true
+      }
+    }
+  }
+]

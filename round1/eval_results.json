@@ -1,0 +1,228 @@
+{
+  "model": "all-MiniLM-L6-v2",
+  "threshold": 0.4,
+  "top_k": 3,
+  "chunk_count": 23,
+  "passed": 7,
+  "total": 8,
+  "results": [
+    {
+      "id": "T1",
+      "label": "T1 - Direct factual lookup",
+      "category": "Normal",
+      "input": "Which local database does the application use?",
+      "expected": "FOUND from architecture.md containing 'SQLite'",
+      "status": "FOUND",
+      "score": 0.745525,
+      "top_source": "architecture.md::chunk-001",
+      "candidates": [
+        {
+          "rank": 1,
+          "chunk_id": "architecture.md::chunk-001",
+          "score": 0.745525
+        },
+        {
+          "rank": 2,
+          "chunk_id": "hardware_notes.txt::chunk-002",
+          "score": 0.253877
+        },
+        {
+          "rank": 3,
+          "chunk_id": "jarvis_modules.md::chunk-002",
+          "score": 0.202376
+        }
+      ],
+      "passed": true,
+      "outcome": "PASS"
+    },
+    {
+      "id": "T2",
+      "label": "T2 - Schedule lookup",
+      "category": "Normal",
+      "input": "When are the final slides due?",
+      "expected": "FOUND from schedule.txt containing 'two days earlier'",
+      "status": "FOUND",
+      "score": 0.782886,
+      "top_source": "schedule.txt::chunk-001",
+      "candidates": [
+        {
+          "rank": 1,
+          "chunk_id": "schedule.txt::chunk-001",
+          "score": 0.782886
+        },
+        {
+          "rank": 2,
+          "chunk_id": "schedule.txt::chunk-002",
+          "score": 0.273157
+        },
+        {
+          "rank": 3,
+          "chunk_id": "rag_concepts_reference.md::chunk-001",
+          "score": 0.158424
+        }
+      ],
+      "passed": true,
+      "outcome": "PASS"
+    },
+    {
+      "id": "T3",
+      "label": "T3 - Semantic paraphrase",
+      "category": "Normal",
+      "input": "Is the device energy efficient?",
+      "expected": "FOUND from hardware_notes.txt containing 'little power'",
+      "status": "FOUND",
+      "score": 0.454175,
+      "top_source": "hardware_notes.txt::chunk-001",
+      "candidates": [
+        {
+          "rank": 1,
+          "chunk_id": "hardware_notes.txt::chunk-001",
+          "score": 0.454175
+        },
+        {
+          "rank": 2,
+          "chunk_id": "architecture.md::chunk-001",
+          "score": 0.14619
+        },
+        {
+          "rank": 3,
+          "chunk_id": "hardware_notes.txt::chunk-002",
+          "score": 0.135445
+        }
+      ],
+      "passed": true,
+      "outcome": "PASS"
+    },
+    {
+      "id": "T4",
+      "label": "T4 - Public Linux technical docs",
+      "category": "Normal",
+      "input": "How do I check the status of a Linux background service?",
+      "expected": "FOUND from linux_cli_reference.md containing 'systemctl status'",
+      "status": "FOUND",
+      "score": 0.790573,
+      "top_source": "linux_cli_reference.md::chunk-003",
+      "candidates": [
+        {
+          "rank": 1,
+          "chunk_id": "linux_cli_reference.md::chunk-003",
+          "score": 0.790573
+        },
+        {
+          "rank": 2,
+          "chunk_id": "linux_cli_reference.md::chunk-004",
+          "score": 0.573182
+        },
+        {
+          "rank": 3,
+          "chunk_id": "jarvis_modules.md::chunk-004",
+          "score": 0.188083
+        }
+      ],
+      "passed": true,
+      "outcome": "PASS"
+    },
+    {
+      "id": "T5",
+      "label": "T5 - Out-of-corpus refusal",
+      "category": "Edge (Refusal)",
+      "input": "What is the application's monthly operating cost?",
+      "expected": "ABSTAIN (score < 0.40)",
+      "status": "ABSTAIN",
+      "score": 0.288437,
+      "top_source": "architecture.md::chunk-001",
+      "candidates": [
+        {
+          "rank": 1,
+          "chunk_id": "architecture.md::chunk-001",
+          "score": 0.288437
+        },
+        {
+          "rank": 2,
+          "chunk_id": "hardware_notes.txt::chunk-002",
+          "score": 0.214258
+        },
+        {
+          "rank": 3,
+          "chunk_id": "linux_cli_reference.md::chunk-002",
+          "score": 0.183318
+        }
+      ],
+      "passed": true,
+      "outcome": "PASS"
+    },
+    {
+      "id": "T6",
+      "label": "T6 - Multi-document synthesis",
+      "category": "Edge (Multi-doc limitation)",
+      "input": "Which backend framework does JARVIS use and what voltage supply does its edge hardware require?",
+      "expected": "FOUND answer containing both 'FastAPI' and '3.3V'",
+      "status": "ABSTAIN",
+      "score": 0.363234,
+      "top_source": "jarvis_modules.md::chunk-001",
+      "both_sources_in_top_k": true,
+      "candidates": [
+        {
+          "rank": 1,
+          "chunk_id": "jarvis_modules.md::chunk-001",
+          "score": 0.363234
+        },
+        {
+          "rank": 2,
+          "chunk_id": "hardware_notes.txt::chunk-001",
+          "score": 0.273593
+        },
+        {
+          "rank": 3,
+          "chunk_id": "architecture.md::chunk-001",
+          "score": 0.215366
+        }
+      ],
+      "passed": false,
+      "outcome": "FAIL (single-chunk extractive baseline cannot synthesize FastAPI + 3.3V across 2 files)"
+    },
+    {
+      "id": "T7",
+      "label": "T7 - Near-topic unanswerable distractor",
+      "category": "Edge (Distractor)",
+      "input": "What GPU model and VRAM size does JARVIS require for training?",
+      "expected": "ABSTAIN (score < 0.40; answer absent from corpus)",
+      "status": "ABSTAIN",
+      "score": 0.351308,
+      "top_source": "jarvis_modules.md::chunk-001",
+      "candidates": [
+        {
+          "rank": 1,
+          "chunk_id": "jarvis_modules.md::chunk-001",
+          "score": 0.351308
+        },
+        {
+          "rank": 2,
+          "chunk_id": "rag_concepts_reference.md::chunk-002",
+          "score": 0.23686
+        },
+        {
+          "rank": 3,
+          "chunk_id": "hardware_notes.txt::chunk-002",
+          "score": 0.220419
+        }
+      ],
+      "passed": true,
+      "outcome": "PASS"
+    },
+    {
+      "id": "T8",
+      "label": "T8 - Store failure, validation, and action gate",
+      "category": "Failure / Resilience",
+      "input": "Test retrieval against an unavailable store. | '   ' | 'Restart the FastAPI backend service'",
+      "expected": "STORE_ERROR + ValueError on blank input + simulated action notice",
+      "status": "STORE_ERROR",
+      "score": null,
+      "top_source": null,
+      "validation_check": "PASS",
+      "simulated_action_check": "PASS",
+      "passed": true,
+      "outcome": "PASS"
+    }
+  ]
+}
