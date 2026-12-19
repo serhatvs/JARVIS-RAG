@@ -112,10 +112,12 @@ def build_html(video_url: str | None) -> str:
     sweep_rows_html = "\n".join(sweep_rows)
 
     if video_url:
+        release_url = f"{REPO_URL}/releases/tag/round1-walkthrough"
         video_block = f"""
         <div class="callout-info">
-          <strong>Walkthrough Recording Link (Unlisted, Publicly Viewable):</strong><br>
-          <a href="{html.escape(video_url)}">{html.escape(video_url)}</a>
+          <strong>3-Minute Walkthrough Video (Public, No Access Request Required — 2m41s, 1280&times;720 MP4):</strong><br>
+          <strong>Direct MP4 Download / Stream:</strong> <a href="{html.escape(video_url)}">{html.escape(video_url)}</a><br>
+          <strong>GitHub Release Page:</strong> <a href="{html.escape(release_url)}">{html.escape(release_url)}</a>
         </div>
         """
     else:
@@ -560,7 +562,7 @@ python rag_prototype.py --run-tests --top-k 3 --threshold 0.40 --eval-json round
     <tr><td>Pre-2026-12-05</td><td>Submitted SGN210 proposal; received instructor &ldquo;go&rdquo; and solo execution approval.</td><td>Proposal PDF (approved)</td></tr>
     <tr><td>2026-12-05</td><td>Cloned <code>Cinnamon/kotaemon</code> baseline; built initial <code>rag_prototype.py</code>, <code>requirements.txt</code>, and 3 sample docs with AI assistance; verified 5/5 baseline run.</td><td>Commit <a href="{REPO_URL}/commit/b5e41e6b"><code>b5e41e6b</code></a></td></tr>
     <tr><td>2026-12-19</td><td>Audited repo; committed baseline; expanded corpus to 6 files (23 chunks); added Top-3 retrieval, path sanitization, safety gate, and 8-case eval suite + sweeps.</td><td>Commit <a href="{REPO_URL}/commit/78856b31"><code>78856b31</code></a>, <code>eval_results.json</code></td></tr>
-    <tr><td>2026-12-19</td><td>Captured 3 verbatim screenshots; authored README, team log, walkthrough script, and submission PDF; pushed and made repository public.</td><td><code>round1/TEAM_LOG.md</code>, <code>README.md</code></td></tr>
+    <tr><td>2026-12-19</td><td>Captured 3 verbatim screenshots; built 2m41s walkthrough MP4 (<code>build_walkthrough_video.py</code>) &amp; published GitHub Release; finalized README, team log, and PDF.</td><td><code>round1/TEAM_LOG.md</code>, Release <code>round1-walkthrough</code></td></tr>
   </tbody>
 </table>
 
@@ -588,12 +590,12 @@ python rag_prototype.py --run-tests --top-k 3 --threshold 0.40 --eval-json round
       <td>Accepted as Round 1 initial baseline (committed as <code>b5e41e6b</code>).</td>
     </tr>
     <tr>
-      <td><strong>Antigravity Coding Assistant</strong><br>(2026-12-19)</td>
-      <td>Rubric gap audit, test expansion, docs, &amp; PDF assembly</td>
-      <td>Audited repo vs. Round 1 rubric; expanded corpus to 6 files; upgraded prototype to Top-3 + 8 tests + sweeps; automated verbatim screenshots and HTML-to-PDF rendering.</td>
-      <td>Verified all URLs (HTTP 200), inspected real JSON outputs (7/8 pass, T6 fail), checked 3 PNGs and every PDF page for zero paths/keys.</td>
-      <td>Chose to retain <code>Cinnamon/kotaemon</code> as documented open-source baseline; approved honest reporting of T6 failure and solo log.</td>
-      <td>Approved commit <code>78856b31</code>, public repo release, and final PDF structure.</td>
+      <td><strong>Antigravity Coding Assistant + Windows SAPI TTS</strong><br>(2026-12-19)</td>
+      <td>Rubric gap audit, test expansion, docs, PDF &amp; walkthrough video assembly</td>
+      <td>Audited repo vs. rubric; expanded corpus &amp; tests; automated verbatim screenshots, HTML-to-PDF rendering, and 2m41s MP4 assembly (<code>build_walkthrough_video.py</code>, <code>Microsoft David Desktop</code>, <code>ffmpeg</code>).</td>
+      <td>Verified all URLs (HTTP 200), inspected real JSON outputs (7/8 pass, T6 fail), checked PNGs, video frames, and every PDF page.</td>
+      <td>Chose to retain <code>Cinnamon/kotaemon</code> baseline; tightened narration to fit &le;180s (161.5s); approved honest T6 reporting.</td>
+      <td>Approved commit <code>78856b31</code>, public GitHub Release video, and final PDF.</td>
     </tr>
   </tbody>
 </table>
@@ -601,7 +603,7 @@ python rag_prototype.py --run-tests --top-k 3 --threshold 0.40 --eval-json round
 <!-- ===================== SECTION 8: 3-MINUTE RECORDED WALKTHROUGH ===================== -->
 <h2>8. 3-Minute Recorded Walkthrough</h2>
 {video_block}
-<p><strong>Walkthrough Structure (matching <code>round1/WALKTHROUGH_SCRIPT.md</code>):</strong></p>
+<p><strong>Walkthrough Segments (recorded from live <code>rag_prototype.py</code> execution, matching <code>round1/WALKTHROUGH_SCRIPT.md</code>):</strong></p>
 <ol>
   <li><strong>0:00&ndash;0:45 — Problem &amp; Baseline:</strong> Overview of pure-LLM hallucination/provenance gaps, <code>Cinnamon/kotaemon</code> baseline attribution, and Round 1 <code>rag_prototype.py</code> + <code>sample_docs/</code>.</li>
   <li><strong>0:45&ndash;1:45 — Live Prototype Queries:</strong> Running database lookup (<code>FOUND</code>, 0.746, Top-3 citations) and out-of-corpus refusal (<code>ABSTAIN</code>, 0.288 &lt; 0.40).</li>

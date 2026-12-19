@@ -454,6 +454,7 @@ $RECYCLE.BIN/
 # PDF files
 *.pdf
 !round1/*.pdf
+round1/*.mp4
 !libs/kotaemon/tests/resources/*.pdf
 
 .theflow/

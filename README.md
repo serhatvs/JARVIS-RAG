@@ -56,5 +56,6 @@ python rag_prototype.py --question "What is the application's monthly operating 
 - **Team Charter & Dated Log:** [`round1/TEAM_LOG.md`](round1/TEAM_LOG.md)
 - **Evaluation Report & Threshold Sweep:** [`round1/EVALUATION_RESULTS.md`](round1/EVALUATION_RESULTS.md)
 - **Structured Run Output (JSON):** [`round1/eval_results.json`](round1/eval_results.json)
-- **3-Minute Walkthrough Script:** [`round1/WALKTHROUGH_SCRIPT.md`](round1/WALKTHROUGH_SCRIPT.md)
+- **3-Minute Walkthrough Video (Public MP4 / Release):** [Release Page](https://github.com/serhatvs/JARVIS-RAG/releases/tag/round1-walkthrough) | [Direct MP4](https://github.com/serhatvs/JARVIS-RAG/releases/download/round1-walkthrough/JARVIS_RAG_Round1_Walkthrough.mp4)
+- **3-Minute Walkthrough Script & Builder:** [`round1/WALKTHROUGH_SCRIPT.md`](round1/WALKTHROUGH_SCRIPT.md) | [`round1/build_walkthrough_video.py`](round1/build_walkthrough_video.py)
 - **Submission PDF:** [`round1/SGN210_Round1_JARVIS_Knowledge_Engine.pdf`](round1/SGN210_Round1_JARVIS_Knowledge_Engine.pdf)
